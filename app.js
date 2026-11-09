@@ -1818,7 +1818,13 @@ class MiniChart {
 // ─────────────────────────────────────────────────────────
 class PolarChart {
   /**
-   * Hall U/V/W → Clarke 변환 후 α/β 궤적을 극좌표로 표시.
+   * Hall U/V/W → α/β 궤적을 극좌표로 표시.
+   *
+   * 보정 전: Inverter ReadEncoder()의 120° 고정식
+   *   α = 0.5u − 0.5(v + w), β = (v − w)/√3
+   * 보정 후: Inverter 캘리브레이션의 측정 합성 행렬(setSynthesis)
+   *   α = coefSin · (u, v, w), β = coefCos · (u, v, w)
+   * 두 식 모두 같은 U/V/W 샘플(Inverter HEnc.Anval, offset·gain 적용 후)에 적용한다.
    *
    * DC 제거 없음: 원점(0,0)이 캔버스 중심. DC 오프셋이 있으면 원이 중심에서
    * 벗어나 보이는데, 이것이 Hall 오프셋 교정 목적상 확인해야 할 정보임.
@@ -1827,34 +1833,63 @@ class PolarChart {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.maxPoints = maxPoints;
-    this._a = [];  // α rolling buffer
-    this._b = [];  // β rolling buffer
+    this._a = [];   // α rolling buffer (보정 전)
+    this._b = [];   // β rolling buffer (보정 전)
+    this._a2 = [];  // α rolling buffer (보정 후)
+    this._b2 = [];  // β rolling buffer (보정 후)
+    this._syn = null;  // {coefSin: [u, v, w], coefCos: [u, v, w]} 또는 null
     // render() 후 DOM 업데이트용 공개 통계
     this.lastAmp = undefined;
     this.lastAngle = undefined;
     this.ampMin = undefined;
     this.ampMax = undefined;
+    this.ampMin2 = undefined;  // 보정 후
+    this.ampMax2 = undefined;  // 보정 후
+    this.corrPP = undefined;   // 각도 보정량(보정 후 − 보정 전) p-p [°]
     this._maxR = 0;  // scale 고정용: 증가만 허용
   }
 
-  /** U/V/W 샘플 → Clarke 변환 → 버퍼에 추가 */
+  /** 측정 합성 행렬 설정. null이면 보정 후 궤적을 그리지 않는다. clear()로 지워지지 않는다. */
+  setSynthesis(syn) {
+    this._syn = syn;
+    this._a2 = [];
+    this._b2 = [];
+    this.ampMin2 = undefined;
+    this.ampMax2 = undefined;
+    this.corrPP = undefined;
+  }
+
+  /** U/V/W 샘플 → 보정 전(고정식)·보정 후(측정 행렬) α/β → 버퍼에 추가 */
   addSample(rawU, rawV, rawW) {
-    const K = 2 / 3, S3 = Math.sqrt(3);
-    this._a.push(K * (rawU - rawV / 2 - rawW / 2));
-    this._b.push(K * (S3 / 2 * (rawV - rawW)));
+    this._a.push(0.5 * rawU - 0.5 * (rawV + rawW));
+    this._b.push((rawV - rawW) / Math.sqrt(3));
+    if (this._syn) {
+      const s = this._syn.coefSin, c = this._syn.coefCos;
+      this._a2.push(s[0] * rawU + s[1] * rawV + s[2] * rawW);
+      this._b2.push(c[0] * rawU + c[1] * rawV + c[2] * rawW);
+    }
     if (this._a.length > this.maxPoints) {
       this._a.shift();
       this._b.shift();
+    }
+    if (this._a2.length > this.maxPoints) {
+      this._a2.shift();
+      this._b2.shift();
     }
   }
 
   clear() {
     this._a = [];
     this._b = [];
+    this._a2 = [];
+    this._b2 = [];
     this.lastAmp = undefined;
     this.lastAngle = undefined;
     this.ampMin = undefined;
     this.ampMax = undefined;
+    this.ampMin2 = undefined;
+    this.ampMax2 = undefined;
+    this.corrPP = undefined;
     this._maxR = 0;
     this.render();
   }
@@ -1960,7 +1995,34 @@ class PolarChart {
     }
     this.ampMin = ampMin;
     this.ampMax = ampMax;
-    const la = this._a[n - 1], lb = this._b[n - 1];
+
+    // 보정 후 궤적 통계 + 각도 보정량(보정 후 − 보정 전) p-p
+    const n2 = Math.min(this._a2.length, n);
+    if (n2 > 0) {
+      let amin2 = Infinity, amax2 = -Infinity, dMin = Infinity, dMax = -Infinity;
+      const off = n - n2;  // 두 버퍼의 끝을 맞춘다
+      for (let i = 0; i < n2; i++) {
+        const a2 = this._a2[this._a2.length - n2 + i];
+        const b2 = this._b2[this._b2.length - n2 + i];
+        const r2 = Math.sqrt(a2 * a2 + b2 * b2);
+        if (r2 > maxR) maxR = r2;
+        if (r2 < amin2) amin2 = r2;
+        if (r2 > amax2) amax2 = r2;
+        let d = Math.atan2(b2, a2) - Math.atan2(this._b[off + i], this._a[off + i]);
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d <= -Math.PI) d += 2 * Math.PI;
+        if (d < dMin) dMin = d;
+        if (d > dMax) dMax = d;
+      }
+      this.ampMin2 = amin2;
+      this.ampMax2 = amax2;
+      this.corrPP = (dMax - dMin) * 180 / Math.PI;
+    }
+
+    // 최신 각도·진폭: 보정 후가 있으면 Inverter가 실제로 쓰는 보정 후 값
+    const useAfter = n2 > 0;
+    const la = useAfter ? this._a2[this._a2.length - 1] : this._a[n - 1];
+    const lb = useAfter ? this._b2[this._b2.length - 1] : this._b[n - 1];
     this.lastAmp = Math.sqrt(la * la + lb * lb);
     this.lastAngle = ((Math.atan2(lb, la) * 180 / Math.PI) + 360) % 360;
 
@@ -1979,25 +2041,50 @@ class PolarChart {
       return;
     }
 
-    // 현재 amplitude 평균 기준원 (파란 점선)
+    // 현재 amplitude 평균 기준원 (파란 점선) — 보정 후가 있으면 보정 후 기준
+    const refMin = useAfter ? this.ampMin2 : ampMin;
+    const refMax = useAfter ? this.ampMax2 : ampMax;
     ctx.strokeStyle = 'rgba(52, 152, 219, 0.5)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.arc(cx, cy, ((ampMax + ampMin) / 2) * scale, 0, 2 * Math.PI);
+    ctx.arc(cx, cy, ((refMax + refMin) / 2) * scale, 0, 2 * Math.PI);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 궤적 (점)
-    ctx.fillStyle = 'rgba(46, 204, 113, 0.7)';
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const x = cx + this._a[i] * scale;
-      const y = cy - this._b[i] * scale;
-      ctx.moveTo(x + 1.5, y);
-      ctx.arc(x, y, 1.5, 0, 2 * Math.PI);
+    // 궤적 — 보정 후가 없으면 기존 초록 점.
+    // 보정 후가 있으면 보정 전은 주황 테두리 원, 보정 후는 작은 파란 점:
+    // 두 궤적이 거의 겹쳐도(센서 편차가 작을 때) 둘 다 보이게 한다.
+    const drawDots = (as, bs, color, r, ring) => {
+      ctx.beginPath();
+      for (let i = 0; i < as.length; i++) {
+        const x = cx + as[i] * scale;
+        const y = cy - bs[i] * scale;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, 2 * Math.PI);
+      }
+      if (ring) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    };
+    if (useAfter) {
+      drawDots(this._a, this._b, 'rgba(245, 159, 0, 0.8)', 3, true);
+      drawDots(this._a2, this._b2, 'rgba(49, 130, 246, 0.85)', 1.2, false);
+      // 범례
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(245, 159, 0, 0.9)';
+      ctx.fillText('○ 보정 전 (120° 고정식)', 8, 16);
+      ctx.fillStyle = 'rgba(49, 130, 246, 0.95)';
+      ctx.fillText('● 보정 후 (측정 행렬)', 8, 31);
+    } else {
+      drawDots(this._a, this._b, 'rgba(46, 204, 113, 0.7)', 1.5, false);
     }
-    ctx.fill();
 
     // 최신 점 강조
     ctx.fillStyle = '#e74c3c';
@@ -2226,6 +2313,7 @@ class ModbusDashboard {
     this.miniChartRunning = {hall: false, current: false, offsetHall: false};
     this.offsetHallChart = null;
     this.offsetPolarChart = null;  // Clarke α-β 극좌표 차트 (Offset 탭)
+    this.hallCalibSynthesis = null;  // Inverter 홀 캘리브레이션 측정 행렬 (readHallCalibResult)
     this._fc64Busy = false;  // FC64 전환(stop/start) 구간에서 버스 점유 표시
     this.triggerRunning = false;  // FC65 Trigger 캡처 진행 중 여부
     this.hidDevice = null;        // WebHID 연결 장치
@@ -16633,6 +16721,8 @@ class ModbusDashboard {
         if (!this.offsetPolarChart) {
           this.offsetPolarChart = new PolarChart(polarCanvas);
         }
+        // 마지막으로 읽은 캘리브레이션 결과의 측정 행렬 (readHallCalibResult)
+        this.offsetPolarChart.setSynthesis(this.hallCalibSynthesis || null);
         this.offsetPolarChart.clear();
       }
     }
@@ -16822,6 +16912,14 @@ class ModbusDashboard {
                                           '#dc3545';
             }
           }
+          // 보정 후(측정 행렬) 편심 지수와 각도 보정량
+          if (pol.ampMin2 !== undefined && pol.ampMax2 !== undefined) {
+            const sum2 = pol.ampMax2 + pol.ampMin2;
+            setTxt('offset-polar-ecc-after',
+                sum2 > 0 ? ((pol.ampMax2 - pol.ampMin2) / sum2 * 100).toFixed(1) : '-');
+          }
+          if (pol.corrPP !== undefined)
+            setTxt('offset-polar-corr-pp', pol.corrPP.toFixed(2));
         }
       }
 
@@ -16868,7 +16966,8 @@ class ModbusDashboard {
     // offsetHall 정지 시 극좌표 DOM 값 초기화
     if (type === 'offsetHall') {
       ['offset-polar-amp', 'offset-polar-amp-min', 'offset-polar-amp-max',
-       'offset-polar-ecc', 'offset-polar-angle']
+       'offset-polar-ecc', 'offset-polar-angle', 'offset-polar-ecc-after',
+       'offset-polar-corr-pp']
           .forEach(id => {
             const el = document.getElementById(id);
             if (el) el.textContent = '-';

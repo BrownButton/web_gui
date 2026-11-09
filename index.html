@@ -2023,12 +2023,12 @@
                                                     <div style="padding: 16px 20px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #F5F6F8;">
                                                         <span style="font-size: 11px; font-weight: 700; background: #EBF5FF; color: #0369A1; padding: 3px 9px; border-radius: 20px;">α-β</span>
                                                         <span style="font-size: 14px; font-weight: 600; color: #191F28;">Clarke 변환 — 극좌표 궤적</span>
-                                                        <span style="font-size: 11px; color: #C5CBD4; margin-left: 4px;">원 → 정상 &nbsp;/&nbsp; 타원 → 편심</span>
+                                                        <span style="font-size: 11px; color: #C5CBD4; margin-left: 4px;">원 → 정상 &nbsp;/&nbsp; 타원 → 편심 &nbsp;/&nbsp; 보정 후 궤적은 HALL 보정 결과 Read 후 표시</span>
                                                     </div>
                                                     <!-- 본문: 지표 패널 + 캔버스 -->
                                                     <div style="flex: 1; min-height: 0; display: flex; align-items: stretch; padding: 14px 20px 18px; gap: 18px;">
-                                                        <!-- 좌측: Clarke 지표 -->
-                                                        <div style="display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; min-width: 165px;">
+                                                        <!-- 좌측: Clarke 지표 (카드 높이를 넘으면 스크롤) -->
+                                                        <div style="display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; min-width: 165px; min-height: 0; overflow-y: auto;">
                                                             <div style="background: #F5F6F8; border-radius: 10px; padding: 10px 12px;">
                                                                 <div style="font-size: 11px; color: #8B95A1; margin-bottom: 6px; font-weight: 500;">Amplitude</div>
                                                                 <div style="display: flex; align-items: center; gap: 7px;">
@@ -2047,7 +2047,20 @@
                                                                     <span id="offset-polar-ecc" style="font-size: 20px; font-family: monospace; font-weight: 700; color: #191F28;">-</span>
                                                                     <span style="font-size: 11px; color: #C5CBD4;">%</span>
                                                                 </div>
+                                                                <div style="display: flex; align-items: baseline; gap: 4px; margin-top: 2px;">
+                                                                    <span style="font-size: 11px; color: #3182F6;">보정 후</span>
+                                                                    <span id="offset-polar-ecc-after" style="font-size: 14px; font-family: monospace; font-weight: 700; color: #3182F6;">-</span>
+                                                                    <span style="font-size: 11px; color: #C5CBD4;">%</span>
+                                                                </div>
                                                                 <div style="font-size: 10px; color: #C5CBD4; margin-top: 2px;">(max−min)/(max+min)×100</div>
+                                                            </div>
+                                                            <div style="background: #F5F6F8; border-radius: 10px; padding: 10px 12px;">
+                                                                <div style="font-size: 11px; color: #8B95A1; margin-bottom: 4px; font-weight: 500;">각도 보정량 (p-p)</div>
+                                                                <div style="display: flex; align-items: baseline; gap: 4px;">
+                                                                    <span id="offset-polar-corr-pp" style="font-size: 20px; font-family: monospace; font-weight: 700; color: #191F28;">-</span>
+                                                                    <span style="font-size: 11px; color: #C5CBD4;">°</span>
+                                                                </div>
+                                                                <div style="font-size: 10px; color: #C5CBD4; margin-top: 2px;">보정 후 − 보정 전, 기계각</div>
                                                             </div>
                                                             <div style="background: #F5F6F8; border-radius: 10px; padding: 10px 12px;">
                                                                 <div style="font-size: 11px; color: #8B95A1; margin-bottom: 4px; font-weight: 500;">전기각 (θ)</div>
