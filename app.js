@@ -23070,6 +23070,111 @@ class ModbusDashboard {
       this.showToast(`Hall Offset 읽기 오류: ${err.message || err}`, 'error');
     }
   }
+
+  // ─── Hall 캘리브레이션 결과 (Inverter trace 채널 0x52~0x5F, FC64) ──────────
+  // Main은 FC64를 Inverter로 바이패스하므로 Inverter 값을 직접 읽는다.
+  // 차트 스트림과 같은 FC64를 쓰므로 실행 중인 미니 차트는 잠시 멈췄다가 다시 시작한다.
+
+  async readHallCalibResult() {
+    const device = this.devices.find(d => d.id === this.currentSetupDeviceId);
+    if (!device) {
+      this.showToast('디바이스를 선택하세요.', 'warning');
+      return;
+    }
+    if (this.chartRunning || this.triggerRunning) {
+      this.showToast('Chart 탭의 차트를 먼저 중지하세요.', 'warning');
+      return;
+    }
+    const resumeOffsetHall = this.miniChartRunning.offsetHall;
+    for (const [key, running] of Object.entries(this.miniChartRunning)) {
+      if (running) await this.stopMiniChart(key);
+    }
+
+    const groups = [
+      [0x52, 0x53, 0x5F, 0x5E],  // status, last error, pole pair ratio, fixed synthesis error
+      [0x54, 0x55, 0x56, 0x57],  // coefSin u v w, coefCos u
+      [0x58, 0x59, 0x5A, 0x5B],  // coefCos v w, phase error V W
+      [0x5C, 0x5D],              // ripple before, after
+    ];
+    const values = {};
+    this._fc64Busy = true;
+    try {
+      for (const chNums of groups) {
+        const vals = await this._readTraceSnapshot(device.slaveId, chNums);
+        if (!vals) {
+          this.showToast('Hall 보정 결과 읽기 실패: 디바이스 응답 없음', 'error');
+          return;
+        }
+        chNums.forEach((ch, i) => { values[ch] = vals[i]; });
+      }
+    } finally {
+      this._fc64Busy = false;
+    }
+
+    const status = Math.round(values[0x52]);
+    const error = Math.round(values[0x53]);
+    const statusText = {0: '120° 고정식 (보정 데이터 없음)', 1: '측정 행렬 적용', 2: 'flash CRC 오류 → 고정식'};
+    const errorText = {
+      0: '정상', 1: '측정 구간 미완료', 2: '극쌍수 불일치', 3: '센서 기하 불량',
+      4: '센서 위치 편차 초과', 5: '보정 후 리플 초과',
+    };
+    const setTxt = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    // 측정한 적이 없고 저장 블록도 없으면(0x50~0x5F를 모르는 하위 버전 포함) 세 값이 모두 0이다
+    const hasData = status !== 0 || error !== 0 || values[0x5F] !== 0;
+    const fmt = (v, digits) => (hasData && Number.isFinite(v) ? v.toFixed(digits) : '—');
+    setTxt('hallCalibStatus', statusText[status] ?? `알 수 없음 (${status})`);
+    setTxt('hallCalibError', hasData ? (errorText[error] ?? `알 수 없음 (${error})`) : '—');
+    setTxt('hallCalibPhaseV', fmt(values[0x5A], 2));
+    setTxt('hallCalibPhaseW', fmt(values[0x5B], 2));
+    setTxt('hallCalibRippleBefore', fmt(values[0x5C], 2));
+    setTxt('hallCalibRippleAfter', fmt(values[0x5D], 2));
+    setTxt('hallCalibFixedErr', fmt(values[0x5E], 2));
+    setTxt('hallCalibPoleRatio', fmt(values[0x5F], 3));
+
+    // 측정 행렬이 적용된 경우에만 보정 후 궤적을 그린다
+    this.hallCalibSynthesis = status === 1 ? {
+      coefSin: [values[0x54], values[0x55], values[0x56]],
+      coefCos: [values[0x57], values[0x58], values[0x59]],
+    } : null;
+    if (this.offsetPolarChart) {
+      this.offsetPolarChart.setSynthesis(this.hallCalibSynthesis);
+      this.offsetPolarChart.render();
+    }
+
+    if (resumeOffsetHall) await this.startMiniChart('offsetHall');
+  }
+
+  /**
+   * FC64 연속 trace로 정적 채널 값을 한 번 읽는다 (채널 4개 이하).
+   * 호출자가 _fc64Busy를 세운 상태에서 부른다. 실패하면 null.
+   */
+  async _readTraceSnapshot(slaveId, chNums) {
+    const slots = [...chNums];
+    while (slots.length < 4) slots.push(0xFF);
+    while (this.isPolling) await this.delay(5);
+
+    await this.sendAndReceiveFC64(this.modbus.buildContinuousStop(slaveId), 0x00, 300);
+    const period = 320;  // 20ms per sample (62.5μs 틱)
+    const configFrame = this.modbus.buildContinuousConfigure(slaveId, period, slots);
+    if (!await this.sendAndReceiveFC64(configFrame, 0x02, 1000)) return null;
+
+    let values = null;
+    for (let tries = 0; tries < 10 && !values; tries++) {
+      await this.delay(period * CHART_TICK_MS + 10);
+      const resp = await this.sendAndReceiveFC64(
+          this.modbus.buildContinuousRequest(slaveId), 0x03, 300);
+      const parsed = resp ? this.modbus.parseContinuousDataResponse(resp) : null;
+      if (parsed && parsed.data.length >= chNums.length) {
+        const perCh = Math.floor(parsed.data.length / chNums.length);
+        values = chNums.map((_, ci) => parsed.data[ci * perCh + perCh - 1]);
+      }
+    }
+    await this.sendAndReceiveFC64(this.modbus.buildContinuousStop(slaveId), 0x00, 300);
+    return values;
+  }
 }
 
 /**

@@ -1939,6 +1939,25 @@
                                                     </div>
                                                 </div>
 
+                                                <!-- Hall 보정 결과 (Inverter trace 0x52~0x5F) -->
+                                                <div style="background: white; border-radius: 16px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); padding: 18px 20px;">
+                                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+                                                        <span style="font-size: 12px; font-weight: 600; color: #8B95A1; letter-spacing: 0.3px;">HALL 보정 결과</span>
+                                                        <button onclick="app.readHallCalibResult()" style="font-size: 11px; font-weight: 600; padding: 5px 12px; background: #F5F6F8; color: #4E5968; border: none; border-radius: 8px; cursor: pointer; transition: background 0.15s;" onmouseover="this.style.background='#EAECEF'" onmouseout="this.style.background='#F5F6F8'">Read</button>
+                                                    </div>
+                                                    <div style="display: flex; flex-direction: column; gap: 8px; font-size: 12px;">
+                                                        <div style="display: flex; justify-content: space-between; gap: 8px;"><span style="color: #8B95A1;">합성식</span><span id="hallCalibStatus" style="font-weight: 600; color: #191F28; text-align: right;">—</span></div>
+                                                        <div style="display: flex; justify-content: space-between; gap: 8px;"><span style="color: #8B95A1;">마지막 보정</span><span id="hallCalibError" style="font-weight: 600; color: #191F28; text-align: right;">—</span></div>
+                                                        <div style="height: 1px; background: #F5F6F8;"></div>
+                                                        <div style="display: flex; justify-content: space-between;"><span style="color: #8B95A1;">V 센서 위상 오차</span><span style="font-family: monospace; font-weight: 700; color: #191F28;"><span id="hallCalibPhaseV">—</span> °</span></div>
+                                                        <div style="display: flex; justify-content: space-between;"><span style="color: #8B95A1;">W 센서 위상 오차</span><span style="font-family: monospace; font-weight: 700; color: #191F28;"><span id="hallCalibPhaseW">—</span> °</span></div>
+                                                        <div style="display: flex; justify-content: space-between;"><span style="color: #8B95A1;">고정식 각도 오차</span><span style="font-family: monospace; font-weight: 700; color: #191F28;">±<span id="hallCalibFixedErr">—</span> °</span></div>
+                                                        <div style="display: flex; justify-content: space-between;"><span style="color: #8B95A1;">리플 보정 전 → 후</span><span style="font-family: monospace; font-weight: 700; color: #191F28;"><span id="hallCalibRippleBefore">—</span> → <span id="hallCalibRippleAfter">—</span> %</span></div>
+                                                        <div style="display: flex; justify-content: space-between;"><span style="color: #8B95A1;">극쌍수 비</span><span id="hallCalibPoleRatio" style="font-family: monospace; font-weight: 700; color: #191F28;">—</span></div>
+                                                        <div style="font-size: 10px; color: #C5CBD4;">각도는 기계각입니다. 전기각은 극쌍수배입니다.</div>
+                                                    </div>
+                                                </div>
+
                                             </div><!-- /Left Panel -->
 
                                             <!-- Right Panel: 차트 -->
