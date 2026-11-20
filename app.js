@@ -18497,6 +18497,13 @@ class ModbusDashboard {
         fullName: 'Axial FAN (750W) 센서리스용',
         sensorless: true
       },
+      // 자속 추정 센서리스(구동 방식 3)용. FW motor_table 에는 아직 없음
+      {
+        v: 0x2002,
+        name: 'Axial Motor 자속 추정용',
+        fullName: 'Axial FAN (750W) 자속 추정용',
+        sensorless: true
+      },
     ];
   }
 
