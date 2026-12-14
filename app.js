@@ -19789,7 +19789,15 @@ class ModbusDashboard {
             ${verRow('MCU Boot', '0x27F0', 'info-main-boot')}
             ${verRow('MCU FW', '0x27F1', 'info-main-fw')}
             ${verRow('Inv Boot', '0x27F2', 'info-inv-boot')}
-            ${verRow('Inv FW', '0x27F3', 'info-inv-fw', true)}
+            ${verRow('Inv FW', '0x27F3', 'info-inv-fw')}
+            <div style="height:1px; background:#F2F4F6; margin:4px 0;"></div>
+            <div style="font-size:11px; font-weight:700; color:#C9CDD4; letter-spacing:0.8px; text-transform:uppercase; padding:12px 0 4px 0;">PFC</div>
+            ${verRow('PFC 링크', '0x2710', 'info-pfc-link')}
+            ${verRow('PFC 상태', '0x2714', 'info-pfc-state')}
+            ${verRow('DC-link 전압', '0x271A', 'info-pfc-vdc')}
+            ${verRow('입력 주파수', '0x271F', 'info-pfc-freq')}
+            ${verRow('PFC Boot', '0x27F4', 'info-pfc-boot')}
+            ${verRow('PFC FW', '0x27F5', 'info-pfc-fw', true)}
 
           </div>
 
@@ -19990,8 +19998,94 @@ class ModbusDashboard {
       setInfo(hwEls.method, methodOpt(driveMethod).l, 'ok');
     }
 
+    await this._refreshDevicePfcInfo(device, setInfo, readObj);
+
     if (btn) btn.disabled = false;
     if (icon) icon.style.animation = '';
+  }
+
+  /**
+   * PFC 보드 정보 — Main 이 PFC 링크로 읽어 둔 값을 Main 오브젝트로 읽음
+   * (0x2710 링크 상태, 0x2714~ PFC 맵 값, 0x27F4/0x27F5 PFC 버전).
+   * 값의 단위는 PFC 맵 단위: 전압 0.1 V, 주파수 0.01 Hz.
+   * 링크가 끊기면 Main 이 PFC 값을 0 으로 지우므로 연결 상태일 때만 값을 표시.
+   */
+  async _refreshDevicePfcInfo(device, setInfo, readObj) {
+    const els = {
+      link: document.getElementById('info-pfc-link'),
+      state: document.getElementById('info-pfc-state'),
+      vdc: document.getElementById('info-pfc-vdc'),
+      freq: document.getElementById('info-pfc-freq'),
+      boot: document.getElementById('info-pfc-boot'),
+      fw: document.getElementById('info-pfc-fw'),
+    };
+    if (!els.link) return;
+    Object.values(els).forEach(el => setInfo(el, '…', 'dim'));
+
+    const linkState = await readObj(0x2710);
+    if (linkState === null) {
+      // 0x2710 이 없는 이전 Main 펌웨어
+      Object.values(els).forEach(el => setInfo(el, '—', 'dim'));
+      setInfo(els.link, '읽기 실패 (FW 미지원 가능)', 'warn');
+      return;
+    }
+    const LINK_MAP = {
+      0: ['응답 없음', 'dim'],
+      1: ['연결', 'ok'],
+      2: ['맵 버전 불일치', 'warn'],
+    };
+    const [linkText, linkTone] = LINK_MAP[linkState] || [`⚠ 잘못된 값 (${linkState})`, 'bad'];
+    setInfo(els.link, linkText, linkTone);
+    if (linkState !== 1) {
+      [els.state, els.vdc, els.freq, els.boot, els.fw].forEach(el => setInfo(el, '—', 'dim'));
+      return;
+    }
+
+    const STATE_MAP = {0: 'INIT', 1: 'STOP', 2: 'FAULT', 3: 'WAIT', 4: 'RUN', 5: 'BURST'};
+    const pfcState = await readObj(0x2714);
+    if (pfcState === null) {
+      setInfo(els.state, '실패', 'bad');
+    } else if (pfcState === 2) {
+      const lo = await readObj(0x2716);
+      const hi = await readObj(0x2717);
+      const protect = (lo !== null && hi !== null) ?
+          ' · 보호 0x' + (((hi << 16) | lo) >>> 0).toString(16).toUpperCase().padStart(8, '0') :
+          '';
+      setInfo(els.state, 'FAULT' + protect, 'bad');
+    } else {
+      setInfo(els.state, STATE_MAP[pfcState] || `⚠ 잘못된 값 (${pfcState})`,
+              STATE_MAP[pfcState] ? 'ok' : 'bad');
+    }
+
+    const vdc = await readObj(0x271A);
+    const vdcP = await readObj(0x271B);
+    const vdcN = await readObj(0x271C);
+    if (vdc === null) {
+      setInfo(els.vdc, '실패', 'bad');
+    } else {
+      const volt = v => (v / 10).toFixed(1);
+      const parts = (vdcP !== null && vdcN !== null) ? ` (P ${volt(vdcP)} / N ${volt(vdcN)})` : '';
+      setInfo(els.vdc, `${volt(vdc)} V${parts}`, 'ok');
+    }
+
+    const freq = await readObj(0x271F);
+    setInfo(els.freq, freq === null ? '실패' : `${(freq / 100).toFixed(2)} Hz`, freq === null ? 'bad' : 'ok');
+
+    for (const [el, index] of [[els.boot, 0x27F4], [els.fw, 0x27F5]]) {
+      try {
+        const r = await this.readCANopenObject(device.slaveId, index, 0x00, 16);
+        if (r && !r.error && r.rawBytes) {
+          const ascii = r.rawBytes.filter(b => b !== 0x00)
+                            .map(b => (b >= 0x20 && b < 0x7F) ? String.fromCharCode(b) : '.')
+                            .join('');
+          setInfo(el, ascii || '—', ascii ? 'ok' : 'dim');
+        } else {
+          setInfo(el, '실패', 'bad');
+        }
+      } catch {
+        setInfo(el, '실패', 'bad');
+      }
+    }
   }
 
   renderDeviceSetupConfig(device, {autoRead = false} = {}) {
