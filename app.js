@@ -13,6 +13,30 @@
 const CHART_TICK_MS = 0.0625;
 
 /**
+ * 차트 대상 보드별 설정.
+ * - inverter: Main이 FC64·FC65를 Inverter로 전달
+ * - pfc: Main이 FC74·FC75를 PFC로 전달 (Main FW D26006B-107 이상).
+ *   PFC 제어 인터럽트도 62.5 μs라 CHART_TICK_MS를 그대로 쓴다.
+ * 채널 번호 체계가 보드마다 달라 채널 설정(localStorage)도 대상별로 저장한다.
+ */
+const CHART_TARGETS = {
+  inverter: {
+    label: 'Inverter',
+    continuousFc: 0x64,
+    triggerFc: 0x65,
+    settingsKey: 'chartChSettings',
+    defaultChannels: [0x01, 0x02, 0x03, 0x04],
+  },
+  pfc: {
+    label: 'PFC',
+    continuousFc: 0x74,
+    triggerFc: 0x75,
+    settingsKey: 'chartChSettings_pfc',
+    defaultChannels: [0x00, 0x10, 0x20, 0x23],
+  },
+};
+
+/**
  * 채널별 화면 구간 통계(Max/Min/Avg) 표시 갱신 주기(ms).
  * 수집 중에는 매 프레임 갱신하면 숫자를 읽을 수 없어 이 주기로 제한한다.
  * 정지 상태에서는 pan/zoom 즉시 갱신한다.
@@ -2306,6 +2330,15 @@ class ModbusDashboard {
     this.chartSlaveId = 1;
     this.chartRunning = false;
     this.chartConfiguredChannels = [];  // [{ chIdx, chNum }, ...]
+    // 차트 대상 보드 (CHART_TARGETS 키). 캡처 시작 시점의 FC를 따로 보관해
+    // 정지 프레임이 시작한 대상과 같은 FC로 나가게 한다
+    const savedChartTarget = localStorage.getItem('chartTarget');
+    this.chartTarget =
+        Object.prototype.hasOwnProperty.call(CHART_TARGETS, savedChartTarget) ?
+        savedChartTarget :
+        'inverter';
+    this.chartContinuousFc = CHART_TARGETS.inverter.continuousFc;
+    this.chartTriggerFc = CHART_TARGETS.inverter.triggerFc;
 
     // Mini Chart (HW Overview)
     this.miniChartHall = null;
@@ -4170,14 +4203,14 @@ class ModbusDashboard {
   tryParseFrame() {
     if (this.receiveIndex < 2) return;
 
-    // FC 0x66/0x64/0x65/0x23(/0xA3): responseBuffer 전용 프로토콜의 잔여
-    // 바이트가 receiveBuffer에 남은 경우 (예: timeout으로 잘린 FC64 응답의
-    // 늦은 tail). 그냥 return하면 이 바이트들이 버퍼 선두에 영원히 남아 이후
-    // 모든 표준 프레임 파싱을 막으므로 폐기한다.
+    // FC 0x66/0x64/0x65/0x74/0x75/0x23(/0xA3): responseBuffer 전용 프로토콜의
+    // 잔여 바이트가 receiveBuffer에 남은 경우 (예: timeout으로 잘린 FC64 응답의
+    // 늦은 tail. 0x74/0x75는 PFC 차트). 그냥 return하면 이 바이트들이 버퍼
+    // 선두에 영원히 남아 이후 모든 표준 프레임 파싱을 막으므로 폐기한다.
     {
       const fc = this.receiveBuffer[1];
-      if (fc === 0x66 || fc === 0x64 || fc === 0x65 || fc === 0x23 ||
-          fc === 0xA3) {
+      if (fc === 0x66 || fc === 0x64 || fc === 0x65 || fc === 0x74 ||
+          fc === 0x75 || fc === 0x23 || fc === 0xA3) {
         this.receiveIndex = 0;
         return;
       }
@@ -11203,10 +11236,13 @@ class ModbusDashboard {
     }
   }
 
-  /** FC64 스트림 일시정지 — Stop 전송 후 디바이스 Modbus RTU 모드 복귀 대기 */
-  async _pauseFc64Stream(slaveId) {
+  /**
+   * FC64 스트림 일시정지 — Stop 전송 후 디바이스 Modbus RTU 모드 복귀 대기
+   * @param {number} fc - 스트림의 FC (Inverter 0x64, PFC 0x74)
+   */
+  async _pauseFc64Stream(slaveId, fc = 0x64) {
     await this.sendAndReceiveFC64(
-        this.modbus.buildContinuousStop(slaveId), 0x00, 300);
+        this.modbus.buildContinuousStop(slaveId, fc), 0x00, 300);
     await this.delay(400);  // 디바이스 Modbus RTU 모드 복귀 대기 (실측값)
   }
 
@@ -12193,10 +12229,106 @@ class ModbusDashboard {
             </div>`;
   }
 
+  /** 현재 차트 대상 보드의 설정 (CHART_TARGETS 항목) */
+  getChartTargetConfig() {
+    return CHART_TARGETS[this.chartTarget] || CHART_TARGETS.inverter;
+  }
+
+  /** 차트 설정 요청에 응답이 없을 때 대상 보드별 안내 문구 */
+  getChartNoResponseMessage() {
+    if (this.chartTarget === 'pfc') {
+      return 'PFC 응답 없음 (Device 정보에서 PFC 링크가 "연결"인지, ' +
+          'Main FW가 PFC 차트를 지원하는지 확인)';
+    }
+    return '디바이스 응답 없음';
+  }
+
   /**
-   * Chart channel definitions (chNum = value sent in FC 0x64 configure)
+   * 현재 차트 대상 보드의 채널 목록
    */
   getChartChannels() {
+    return this.chartTarget === 'pfc' ? this.getPfcChartChannels() :
+                                        this.getInverterChartChannels();
+  }
+
+  /**
+   * PFC 차트 채널 (chNum = FC 0x74·0x75 configure로 보내는 값).
+   * chNum은 PFC FW trace.c의 trace_channel_signal 표와 같아야 함.
+   */
+  getPfcChartChannels() {
+    return [
+      // DC-Link
+      {name: 'DC-Link Voltage P+N [V]', chNum: 0x00, group: 'DC-Link'},
+      {name: 'DC-Link Voltage P [V]', chNum: 0x01, group: 'DC-Link'},
+      {name: 'DC-Link Voltage N [V]', chNum: 0x02, group: 'DC-Link'},
+      {name: 'DC-Link Voltage P-N [V]', chNum: 0x03, group: 'DC-Link'},
+      {name: 'DC-Link Voltage Ref. [V]', chNum: 0x04, group: 'DC-Link'},
+      {name: 'DC-Link Voltage Error [V]', chNum: 0x05, group: 'DC-Link'},
+      // Grid Voltage
+      {name: 'Phase Voltage U [V]', chNum: 0x10, group: 'Grid Voltage'},
+      {name: 'Phase Voltage V [V]', chNum: 0x11, group: 'Grid Voltage'},
+      {name: 'Phase Voltage W [V]', chNum: 0x12, group: 'Grid Voltage'},
+      {name: 'Voltage d [V]', chNum: 0x13, group: 'Grid Voltage'},
+      {name: 'Voltage q [V]', chNum: 0x14, group: 'Grid Voltage'},
+      {name: 'Line Voltage UV [V]', chNum: 0x15, group: 'Grid Voltage'},
+      {name: 'Line Voltage WV [V]', chNum: 0x16, group: 'Grid Voltage'},
+      {name: 'Line Voltage UV Offset [V]', chNum: 0x17, group: 'Grid Voltage'},
+      {name: 'Line Voltage WV Offset [V]', chNum: 0x18, group: 'Grid Voltage'},
+      // Grid Current
+      {name: 'Phase Current U [A]', chNum: 0x20, group: 'Grid Current'},
+      {name: 'Phase Current V [A]', chNum: 0x21, group: 'Grid Current'},
+      {name: 'Phase Current W [A]', chNum: 0x22, group: 'Grid Current'},
+      {name: 'Current d [A]', chNum: 0x23, group: 'Grid Current'},
+      {name: 'Current q [A]', chNum: 0x24, group: 'Grid Current'},
+      {name: 'Current Ref. d [A]', chNum: 0x25, group: 'Grid Current'},
+      {name: 'Current Ref. q [A]', chNum: 0x26, group: 'Grid Current'},
+      {name: 'Phase Current U Offset [A]', chNum: 0x27, group: 'Grid Current'},
+      {name: 'Phase Current W Offset [A]', chNum: 0x28, group: 'Grid Current'},
+      // PLL
+      {name: 'PLL Angle [rad]', chNum: 0x30, group: 'PLL'},
+      {name: 'PLL Angular Freq. [rad/s]', chNum: 0x31, group: 'PLL'},
+      {name: 'PLL PI Output [rad/s]', chNum: 0x32, group: 'PLL'},
+      // Current Control
+      {name: 'Voltage Ref. d [V]', chNum: 0x40, group: 'Current Control'},
+      {name: 'Voltage Ref. q [V]', chNum: 0x41, group: 'Current Control'},
+      {name: 'Id PI Output [V]', chNum: 0x42, group: 'Current Control'},
+      {name: 'Iq PI Output [V]', chNum: 0x43, group: 'Current Control'},
+      {name: 'Id PI Output + Coupling [V]', chNum: 0x44, group: 'Current Control'},
+      {name: 'Iq PI Output + Coupling [V]', chNum: 0x45, group: 'Current Control'},
+      {name: 'Id PI Proportional [V]', chNum: 0x46, group: 'Current Control'},
+      {name: 'Id PI Integral [V]', chNum: 0x47, group: 'Current Control'},
+      {name: 'Id PI Anti-windup [V]', chNum: 0x48, group: 'Current Control'},
+      {name: 'Iq PI Proportional [V]', chNum: 0x49, group: 'Current Control'},
+      {name: 'Iq PI Integral [V]', chNum: 0x4A, group: 'Current Control'},
+      {name: 'Iq PI Anti-windup [V]', chNum: 0x4B, group: 'Current Control'},
+      {name: 'Voltage Sat. Excess d [V]', chNum: 0x4C, group: 'Current Control'},
+      {name: 'Voltage Sat. Excess q [V]', chNum: 0x4D, group: 'Current Control'},
+      // Modulation
+      {name: 'SVPWM Input U [V]', chNum: 0x50, group: 'Modulation'},
+      {name: 'SVPWM Input V [V]', chNum: 0x51, group: 'Modulation'},
+      {name: 'SVPWM Input W [V]', chNum: 0x52, group: 'Modulation'},
+      {name: 'SVPWM Output U [V]', chNum: 0x53, group: 'Modulation'},
+      {name: 'SVPWM Output V [V]', chNum: 0x54, group: 'Modulation'},
+      {name: 'SVPWM Output W [V]', chNum: 0x55, group: 'Modulation'},
+      {name: 'SVPWM Output UV [V]', chNum: 0x56, group: 'Modulation'},
+      {name: 'SVPWM Output WV [V]', chNum: 0x57, group: 'Modulation'},
+      {name: 'Zero Sequence Voltage [V]', chNum: 0x58, group: 'Modulation'},
+      {name: 'Duty U', chNum: 0x59, group: 'Modulation'},
+      {name: 'Duty V', chNum: 0x5A, group: 'Modulation'},
+      {name: 'Duty W', chNum: 0x5B, group: 'Modulation'},
+      {name: 'Duty Zero Sequence', chNum: 0x5C, group: 'Modulation'},
+      // State / Debug
+      {name: 'PFC State', chNum: 0x60, group: 'State/Debug'},
+      {name: 'Control ISR Cycles', chNum: 0x61, group: 'State/Debug'},
+      {name: 'Debug User 1', chNum: 0x62, group: 'State/Debug'},
+      {name: 'Debug User 2', chNum: 0x63, group: 'State/Debug'},
+    ];
+  }
+
+  /**
+   * Inverter 차트 채널 (chNum = FC 0x64·0x65 configure로 보내는 값)
+   */
+  getInverterChartChannels() {
     return [
       // Velocity
       {name: 'Velocity Feedback', chNum: 0x00, group: 'Velocity'},
@@ -12426,11 +12558,48 @@ class ModbusDashboard {
   }
 
   /**
+   * 차트 대상 보드를 바꾸고 채널 피커(CH1~CH4, 트리거 소스)를 그 보드의 채널
+   * 목록으로 다시 만든다. 채널 번호 체계가 보드마다 달라 선택값도 대상별
+   * 저장값(없으면 기본값)으로 되돌리고, 트리거 소스는 Immediate로 되돌린다.
+   */
+  setChartTarget(target) {
+    if (!Object.prototype.hasOwnProperty.call(CHART_TARGETS, target)) return;
+    this.chartTarget = target;
+    localStorage.setItem('chartTarget', target);
+
+    // 이전 대상의 팝업 제거
+    document
+        .querySelectorAll(
+            '.param-picker-popup[data-chart-ch-idx], #triggerSourcePickerPopup')
+        .forEach(p => p.remove());
+
+    // 피커 버튼의 이전 클릭 리스너를 없애기 위해 복제본으로 바꾸고 선택 표시 초기화
+    const pickerIds = [
+      'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger',
+      'chartCh4Trigger', 'triggerSourcePicker'
+    ];
+    pickerIds.forEach(id => {
+      const oldBtn = document.getElementById(id);
+      if (!oldBtn) return;
+      const newBtn = oldBtn.cloneNode(true);
+      delete newBtn.dataset.selectedValue;
+      newBtn.classList.remove('has-selection');
+      const label = newBtn.querySelector('.param-picker-trigger-label');
+      if (label) label.textContent = '채널 선택...';
+      oldBtn.replaceWith(newBtn);
+    });
+
+    this.initChartChannelPickers();
+    this.initTriggerSourcePicker();
+  }
+
+  /**
    * Initialize chart channel picker dropdowns (CH1~CH4)
-   * Pre-selects default channels C1~C4 (0x01~0x04).
+   * Pre-selects the default channels of the chart target board.
    */
   initChartChannelPickers() {
-    const defaults = [0x01, 0x02, 0x03, 0x04];
+    const {defaultChannels: defaults, settingsKey} =
+        this.getChartTargetConfig();
     const channels = this.getChartChannels();
 
     for (let i = 0; i < 4; i++) {
@@ -12475,13 +12644,12 @@ class ModbusDashboard {
                 .textContent = `${name} (${hex})`;
             triggerBtn.classList.add('has-selection');
             popup.style.display = 'none';
-            // Persist selection
-            const saved =
-                JSON.parse(localStorage.getItem('chartChSettings') || '{}');
+            // Persist selection (대상 보드별 키)
+            const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}');
             if (!saved[i]) saved[i] = {};
             saved[i].value = item.dataset.value;
             saved[i].label = `${name} (${hex})`;
-            localStorage.setItem('chartChSettings', JSON.stringify(saved));
+            localStorage.setItem(settingsKey, JSON.stringify(saved));
           });
 
       // Search
@@ -12551,7 +12719,7 @@ class ModbusDashboard {
 
       // Restore persisted settings (overrides defaults)
       const savedSettings =
-          JSON.parse(localStorage.getItem('chartChSettings') || '{}');
+          JSON.parse(localStorage.getItem(settingsKey) || '{}');
       const savedCh = savedSettings[i];
       if (savedCh) {
         if (savedCh.value != null && savedCh.label) {
@@ -15834,12 +16002,12 @@ class ModbusDashboard {
           const nowEnabled = enableEl.dataset.enabled !== 'true';
           enableEl.dataset.enabled = String(nowEnabled);
           this.chartManager.setChannelEnabled(i, nowEnabled);
-          // Persist enable state
-          const saved =
-              JSON.parse(localStorage.getItem('chartChSettings') || '{}');
+          // Persist enable state (대상 보드별 키)
+          const {settingsKey} = this.getChartTargetConfig();
+          const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}');
           if (!saved[i]) saved[i] = {};
           saved[i].enabled = nowEnabled;
-          localStorage.setItem('chartChSettings', JSON.stringify(saved));
+          localStorage.setItem(settingsKey, JSON.stringify(saved));
         });
       }
     }
@@ -15932,6 +16100,20 @@ class ModbusDashboard {
 
     this.initChartChannelPickers();
     this.initTriggerSourcePicker();
+
+    // 차트 대상 보드 (Inverter / PFC)
+    const targetEl = document.getElementById('chartTarget');
+    if (targetEl) {
+      targetEl.value = this.chartTarget;
+      targetEl.addEventListener('change', () => {
+        if (this.chartRunning || this.triggerRunning) {
+          targetEl.value = this.chartTarget;
+          this.showToast('차트를 정지한 뒤 대상을 바꾸세요', 'warning');
+          return;
+        }
+        this.setChartTarget(targetEl.value);
+      });
+    }
 
     // ── 새 UI 요소 연결 ──────────────────────────────────────────
 
@@ -16125,6 +16307,9 @@ class ModbusDashboard {
     this.chartSlaveId = slaveId;
     this.chartConfiguredChannels = configuredChannels;
     this.chartPeriodMs = period * CHART_TICK_MS;  // 1 unit = 62.5μs
+    // 대상 보드의 FC (Inverter 0x64, PFC 0x74) — 정지 프레임도 이 값을 씀
+    const fc = this.getChartTargetConfig().continuousFc;
+    this.chartContinuousFc = fc;
     this.chartRunning = true;
     this._startNoThrottleAudio();
     this.chartManager.clearData();
@@ -16134,7 +16319,7 @@ class ModbusDashboard {
     if (statusEl) statusEl.textContent = 'Configuring...';
 
     // 이전 스트리밍 상태 초기화: Stop 먼저 전송
-    const stopFrame = this.modbus.buildContinuousStop(slaveId);
+    const stopFrame = this.modbus.buildContinuousStop(slaveId, fc);
     await this.sendAndReceiveFC64(stopFrame, 0x00, 300);
 
     // Configure 전송
@@ -16143,13 +16328,14 @@ class ModbusDashboard {
       channelSlots[c.chIdx] = c.chNum;
     });
     const configFrame =
-        this.modbus.buildContinuousConfigure(slaveId, period, channelSlots);
+        this.modbus.buildContinuousConfigure(slaveId, period, channelSlots, fc);
     // pause-and-inject 후 스트림 재개(_resumeFc64Stream)용으로 보관
     this._chartConfigFrame = configFrame;
     const configResp = await this.sendAndReceiveFC64(configFrame, 0x02, 1000);
 
     if (!configResp) {
-      this.showToast('Configure 실패: 디바이스 응답 없음', 'error');
+      this.showToast(
+          `Configure 실패: ${this.getChartNoResponseMessage()}`, 'error');
       this.chartRunning = false;
       this.chartManager.stopCapture();
       if (statusEl) statusEl.textContent = 'Stopped';
@@ -16179,6 +16365,7 @@ class ModbusDashboard {
    */
   async chartDataLoop() {
     const slaveId = this.chartSlaveId;
+    const fc = this.chartContinuousFc;
     let totalSamples = 0;
     let nextSampleTime =
         null;  // 누적 타임스탬프 카운터 (패킷 도착 시점과 무관)
@@ -16187,7 +16374,7 @@ class ModbusDashboard {
     // FC64 요청 사이 큐 소진 — 디바이스가 스트리밍 중 표준 Modbus에 무응답이면
     // 스트림을 일시정지(pause-and-inject)하고 처리 후 재개
     const drainQueue = () => this._drainQueueDuringStream({
-      stopStream: () => this._pauseFc64Stream(slaveId),
+      stopStream: () => this._pauseFc64Stream(slaveId, fc),
       resumeStream: async () => {
         if (!this.chartRunning || !this._chartConfigFrame) return;
         const ok =
@@ -16205,7 +16392,7 @@ class ModbusDashboard {
         continue;
       }
 
-      const frame = this.modbus.buildContinuousRequest(slaveId);
+      const frame = this.modbus.buildContinuousRequest(slaveId, fc);
       const response = await this.sendAndReceiveFC64(frame, 0x03, 300);
 
       if (!this.chartRunning) break;
@@ -16294,7 +16481,8 @@ class ModbusDashboard {
     await this.delay(50);  // 루프 종료 대기
 
     if (this.writer) {
-      const stopFrame = this.modbus.buildContinuousStop(this.chartSlaveId || 1);
+      const stopFrame = this.modbus.buildContinuousStop(
+          this.chartSlaveId || 1, this.chartContinuousFc);
       await this.sendAndReceiveFC64(stopFrame, 0x00, 300);
     }
 
@@ -16383,6 +16571,9 @@ class ModbusDashboard {
       chSel4[c.chIdx] = c.chNum;
     });
 
+    // 대상 보드의 FC (Inverter 0x65, PFC 0x75) — 정지 프레임도 이 값을 씀
+    const fc = this.getChartTargetConfig().triggerFc;
+    this.chartTriggerFc = fc;
     this.triggerRunning = true;
     this._startNoThrottleAudio();
     this.chartSlaveId = slaveId;
@@ -16392,16 +16583,18 @@ class ModbusDashboard {
     this.chartManager.updateTriggerStatus('Waiting');
 
     // ── 1. Stop (이전 세션 초기화) ──────────────────────────
-    const stopFrame = this.modbus.buildTriggerStop(slaveId);
+    const stopFrame = this.modbus.buildTriggerStop(slaveId, fc);
     await this.sendAndReceiveFC65(stopFrame, 0x00, 300);
 
     // ── 2. Configure ────────────────────────────────────────
     const configFrame = this.modbus.buildTriggerConfigure(
         slaveId, period, chSel4, sourceSelect, edge, position, level,
-        numOfData);
+        numOfData, fc);
     const configResp = await this.sendAndReceiveFC65(configFrame, 0x02, 1000);
     if (!configResp) {
-      this.showToast('Trigger Configure 실패: 디바이스 응답 없음', 'error');
+      this.showToast(
+          `Trigger Configure 실패: ${this.getChartNoResponseMessage()}`,
+          'error');
       this.triggerRunning = false;
       this._stopNoThrottleAudio();
       await this._flushQueueIfIdle();
@@ -16417,7 +16610,7 @@ class ModbusDashboard {
     // ── 3. Start + Poll (트리거 대기) ───────────────────────
     let triggered = false;
     while (this.triggerRunning) {
-      const pollFrame = this.modbus.buildTriggerStartPoll(slaveId);
+      const pollFrame = this.modbus.buildTriggerStartPoll(slaveId, fc);
       const pollResp = await this.sendAndReceiveFC65(pollFrame, 0x01, 500);
 
       if (!this.triggerRunning) break;  // 사용자가 Stop 누름
@@ -16440,7 +16633,7 @@ class ModbusDashboard {
 
     if (!triggered || !this.triggerRunning) {
       // 사용자 취소
-      const abortFrame = this.modbus.buildTriggerStop(slaveId);
+      const abortFrame = this.modbus.buildTriggerStop(slaveId, fc);
       await this.sendAndReceiveFC65(abortFrame, 0x00, 300);
       this.triggerRunning = false;
       this._stopNoThrottleAudio();
@@ -16466,8 +16659,8 @@ class ModbusDashboard {
       let startAddr = 0;
 
       while (startAddr < numOfData) {
-        const reqFrame =
-            this.modbus.buildTriggerDataRequest(slaveId, chIdx, startAddr);
+        const reqFrame = this.modbus.buildTriggerDataRequest(
+            slaveId, chIdx, startAddr, fc);
         const resp = await this.sendAndReceiveFC65(reqFrame, 0x03, 500);
 
         if (!resp) {
@@ -16497,7 +16690,7 @@ class ModbusDashboard {
     }
 
     // ── 5. Stop ─────────────────────────────────────────────
-    const finalStop = this.modbus.buildTriggerStop(slaveId);
+    const finalStop = this.modbus.buildTriggerStop(slaveId, fc);
     await this.sendAndReceiveFC65(finalStop, 0x00, 300);
 
     this.triggerRunning = false;
@@ -16522,7 +16715,8 @@ class ModbusDashboard {
     await this.delay(100);  // 루프 종료 대기
 
     if (this.writer) {
-      const stopFrame = this.modbus.buildTriggerStop(this.chartSlaveId || 1);
+      const stopFrame = this.modbus.buildTriggerStop(
+          this.chartSlaveId || 1, this.chartTriggerFc);
       await this.sendAndReceiveFC65(stopFrame, 0x00, 300);
     }
     await this._flushQueueIfIdle();

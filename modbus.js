@@ -541,6 +541,7 @@ class ModbusRTU {
     }
 
     // ===== FC 0x64 Continuous Data Streaming =====
+    // fc 인자: Inverter 0x64(기본), PFC 0x74(Main이 PFC로 전달). 프레임 구성은 같음
     //
     // TX Configure (0x02):
     //   [NodeID][0x64][0x02][Period_H][Period_L][Ch1]...[ChN][0xFF][CRC_L][CRC_H]
@@ -559,12 +560,12 @@ class ModbusRTU {
     //   Status: 0x00=done, 0x01=stay(more data in buffer)
     //   Data: Len × float32 little-endian (ARM), max 15 items
 
-    buildContinuousStop(nodeId) {
+    buildContinuousStop(nodeId, fc = 0x64) {
         // [NodeID][0x64][0x00][CRC]
-        return this.buildFrame(nodeId, 0x64, new Uint8Array([0x00]));
+        return this.buildFrame(nodeId, fc, new Uint8Array([0x00]));
     }
 
-    buildContinuousConfigure(nodeId, period, channelSlots) {
+    buildContinuousConfigure(nodeId, period, channelSlots, fc = 0x64) {
         // channelSlots: 4-element array, 0xFF = unused slot
         // [NodeID][0x64][0x02][Period_H][Period_L][Ch0][Ch1][Ch2][Ch3][0xFF][CRC]
         const data = new Uint8Array(1 + 2 + 4 + 1); // control + period + 4 slots + terminator
@@ -575,12 +576,12 @@ class ModbusRTU {
             data[3 + i] = (channelSlots[i] ?? 0xFF) & 0xFF;
         }
         data[7] = 0xFF; // terminator
-        return this.buildFrame(nodeId, 0x64, data);
+        return this.buildFrame(nodeId, fc, data);
     }
 
-    buildContinuousRequest(nodeId) {
+    buildContinuousRequest(nodeId, fc = 0x64) {
         // [NodeID][0x64][0x03][CRC]
-        return this.buildFrame(nodeId, 0x64, new Uint8Array([0x03]));
+        return this.buildFrame(nodeId, fc, new Uint8Array([0x03]));
     }
 
     parseContinuousDataResponse(bytes) {
@@ -600,6 +601,7 @@ class ModbusRTU {
     }
 
     // ===== FC 0x65 Trigger Data Streaming =====
+    // fc 인자: Inverter 0x65(기본), PFC 0x75(Main이 PFC로 전달). 프레임 구성은 같음
     //
     // TX Stop      (0x00): [NodeID][0x65][0x00][CRC_L][CRC_H]                            5 bytes
     // TX Configure (0x02): [NodeID][0x65][0x02][Per_H][Per_L][CH0][CH1][CH2][CH3]
@@ -616,11 +618,11 @@ class ModbusRTU {
     //   ※ FrameLength = bytes from FC onwards, excluding NodeID and CRC (USB-HID legacy 수치)
     //   ※ 0x03 응답은 항상 68 bytes 고정 (firmware FrameLength=65); Len 필드로 유효 데이터 수 판단
 
-    buildTriggerStop(nodeId) {
-        return this.buildFrame(nodeId, 0x65, new Uint8Array([0x00]));
+    buildTriggerStop(nodeId, fc = 0x65) {
+        return this.buildFrame(nodeId, fc, new Uint8Array([0x00]));
     }
 
-    buildTriggerConfigure(nodeId, period, chSel4, sourceSelect, edge, position, level, numOfData) {
+    buildTriggerConfigure(nodeId, period, chSel4, sourceSelect, edge, position, level, numOfData, fc = 0x65) {
         // payload (control 포함): ctrl(1)+period(2)+ch(4)+src(1)+edge(1)+pos(1)+level(4)+num(2) = 16 bytes
         const data = new Uint8Array(16);
         data[0] = 0x02; // control
@@ -634,17 +636,17 @@ class ModbusRTU {
         new DataView(data.buffer).setFloat32(10, level, true);
         data[14] = (numOfData >> 8) & 0xFF;
         data[15] = numOfData & 0xFF;
-        return this.buildFrame(nodeId, 0x65, data);
+        return this.buildFrame(nodeId, fc, data);
     }
 
-    buildTriggerStartPoll(nodeId) {
-        return this.buildFrame(nodeId, 0x65, new Uint8Array([0x01]));
+    buildTriggerStartPoll(nodeId, fc = 0x65) {
+        return this.buildFrame(nodeId, fc, new Uint8Array([0x01]));
     }
 
-    buildTriggerDataRequest(nodeId, chSel, startAddress) {
+    buildTriggerDataRequest(nodeId, chSel, startAddress, fc = 0x65) {
         // T_TMON_RX3: [FC][Ctrl][CH_Sel][Addr_H][Addr_L] — FC/NodeID handled by buildFrame
         const data = new Uint8Array([0x03, chSel & 0xFF, (startAddress >> 8) & 0xFF, startAddress & 0xFF]);
-        return this.buildFrame(nodeId, 0x65, data);
+        return this.buildFrame(nodeId, fc, data);
     }
 
     parseTriggerStatusResponse(bytes) {

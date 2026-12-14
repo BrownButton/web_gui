@@ -8423,6 +8423,19 @@ body.chart-active .chart-page-container {
 }
 .chart-id-input:focus { outline: none; background: var(--tc-blue-bg); }
 
+.chart-target-select {
+    padding: 4px 6px;
+    border: none;
+    border-radius: var(--tc-radius);
+    background: var(--tc-surface);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--tc-text);
+    font-family: var(--tc-font);
+    cursor: pointer;
+}
+.chart-target-select:focus { outline: none; background: var(--tc-blue-bg); }
+
 .chart-status-chip {
     font-size: 11px;
     color: var(--tc-sub);
