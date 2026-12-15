@@ -14738,6 +14738,72 @@ class ModbusDashboard {
   }
 
   /**
+   * 펌웨어 파일 끝 서명(0x1BFF0, 16바이트 ASCII)으로 다운로드 대상 보드 판별.
+   * 표에 있는 보드(Main 이 중계하는 보드)만 해당 TargetType 으로 보내고,
+   * 그 밖의 파일은 기존대로 TargetType 0x01 로 보내 Main 이 크기로 대상
+   * (Main 112 KB 미만 / Inverter) 을 정하게 함.
+   * @returns {{name: string, targetType: number, relayed: boolean,
+   *            linkObject?: number, signature: string}}
+   */
+  getFirmwareImageTarget(data) {
+    const SIGNATURE_OFFSET = 0x1BFF0;
+    const SIGNATURE_LENGTH = 16;
+    const RELAYED_TARGETS = [
+      // linkObject: Main 의 보드 링크 상태 오브젝트 (1 = 연결)
+      {prefix: 'ECFAN_PFC_V', name: 'PFC', targetType: 0x06, linkObject: 0x2710},
+    ];
+
+    let signature = '';
+    if (data && data.length >= SIGNATURE_OFFSET + SIGNATURE_LENGTH) {
+      for (const byte of data.subarray(
+               SIGNATURE_OFFSET, SIGNATURE_OFFSET + SIGNATURE_LENGTH)) {
+        if (byte < 0x20 || byte > 0x7E) break;
+        signature += String.fromCharCode(byte);
+      }
+    }
+
+    const target = RELAYED_TARGETS.find(t => signature.startsWith(t.prefix));
+    if (target) {
+      return {name: target.name, targetType: target.targetType, relayed: true,
+              linkObject: target.linkObject, signature};
+    }
+    return {name: 'Main/Inverter', targetType: 0x01, relayed: false, signature};
+  }
+
+  /**
+   * Main 경유 다운로드 전 확인.
+   * - 0x27F6 (Main FC23 대상 종류, 비트 n = TargetType n) 에 대상 비트가 있는지.
+   *   이전 Main 은 이 오브젝트가 없고, PFC 이미지를 크기로 판단해 Inverter 에
+   *   보내므로 확인하지 못하면 시작하지 않음.
+   * - 보드 링크 상태 오브젝트(PFC 는 0x2710) 가 1(연결) 인지.
+   * @returns {Promise<string|null>} 시작할 수 없는 이유, 시작 가능하면 null
+   */
+  async checkRelayedDownloadPath(slaveId, imageTarget) {
+    const readObj = async (index) => {
+      try {
+        const r = await this.readCANopenObject(slaveId, index, 0x00);
+        return (r && !r.error && r.value != null) ? r.value : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const targetTypes = await readObj(0x27F6);
+    if (targetTypes === null ||
+        ((targetTypes >> imageTarget.targetType) & 1) === 0) {
+      return `Main 펌웨어가 ${imageTarget.name} 다운로드를 지원하지 않습니다 (0x27F6). Main 펌웨어를 먼저 업데이트하세요`;
+    }
+
+    const linkState = await readObj(imageTarget.linkObject);
+    if (linkState !== 1) {
+      return `Main–${imageTarget.name} 링크가 연결 상태가 아닙니다 (0x${
+          imageTarget.linkObject.toString(16).toUpperCase()} = ${
+          linkState === null ? '읽기 실패' : linkState}). ${imageTarget.name} 전원과 연결을 확인하세요`;
+    }
+    return null;
+  }
+
+  /**
    * Start firmware download using Modbus Function Code 0x66
    */
   async startFirmwareDownload() {
@@ -14786,6 +14852,26 @@ class ModbusDashboard {
     // 0x66 legacy 프로토콜은 패킷 크기 60바이트 고정
     if (fwProtocol === '0x66') {
       packetSize = 60;
+    }
+
+    // 파일 끝 서명으로 대상 보드 판별. Main 경유 보드(PFC)는 FC 0x23
+    // TargetType 으로만 보냄 — 0x66 이나 이전 Main 은 크기로 대상을 정해
+    // PFC 이미지를 Inverter 에 씀. 오브젝트 읽기가 버스를 쓰므로 버스를
+    // 잡기 전에 확인.
+    const imageTarget = this.getFirmwareImageTarget(this.firmwareData);
+    if (imageTarget.relayed) {
+      if (fwProtocol === '0x66') {
+        this.showToast(
+            `${imageTarget.name} 펌웨어는 FC 0x23 으로만 내려받을 수 있습니다. 프로토콜을 Auto 또는 0x23 으로 바꾸세요`,
+            'error');
+        return;
+      }
+      const blockReason =
+          await this.checkRelayedDownloadPath(slaveId, imageTarget);
+      if (blockReason) {
+        this.showToast(blockReason, 'error');
+        return;
+      }
     }
 
     // UI elements
@@ -14850,15 +14936,29 @@ class ModbusDashboard {
         // ===== Try FC 0x23 (Fast Firmware Download) first =====
         this.addFirmwareLog(
             `[0x23] Fast Firmware Download 시도 - Slave ID: ${slaveId}`);
+        this.addFirmwareLog(`대상 보드: ${imageTarget.name}${
+            imageTarget.signature ? ` (서명 ${imageTarget.signature})` : ''}`);
 
         const fastResult = await this._runFastFirmwareDownload(
             slaveId, packetSize, responseTimeout,
-            {progressBar, progressPercent, progressStatus});
+            {progressBar, progressPercent, progressStatus},
+            imageTarget.targetType);
 
         if (fastResult.ok) {
           this.addFirmwareLog('펌웨어 다운로드 성공! (FC 0x23)', 'success');
+          if (imageTarget.relayed) {
+            this.addFirmwareLog(
+                `${imageTarget.name} 가 재시작해 새 펌웨어를 복사합니다. 몇 초 뒤 Device 정보에서 버전을 확인하세요`,
+                'success');
+          }
           this.showToast('펌웨어 다운로드가 완료되었습니다 (Fast)', 'success');
           return;  // finally 블록은 그대로 실행됨
+        }
+
+        if (imageTarget.relayed) {
+          // Main 경유 보드는 0x66 fallback 하지 않음 (0x66 은 크기로 대상을 정함)
+          throw new Error(fastResult.error ||
+              `${imageTarget.name} 펌웨어 다운로드 실패`);
         }
 
         if (fwProtocol === '0x23') {
@@ -15176,18 +15276,23 @@ class ModbusDashboard {
    *   - ok=false, fallback=true : Init 단계에서 미지원 감지 → 0x66 fallback
    * 가능
    *   - ok=false, fallback=false : 0x23 진행 중 실패 → 사용자에게 에러
+   * @param {number} [targetType=0x01] FC23 TargetType. 0x01 은 Main 이 크기로
+   *   대상(Main/Inverter)을 정함. 0x06(PFC) 은 Main 이 PFC 로 중계하며,
+   *   호출자가 0x66 fallback 을 하지 않음.
    */
   async _runFastFirmwareDownload(
-      slaveId, packetSize, responseTimeout, progressUI) {
+      slaveId, packetSize, responseTimeout, progressUI, targetType = 0x01) {
     const totalSize = this.firmwareData.length;
     const firmwareCRC32 = this.modbus.calculateCRC32(this.firmwareData);
+    const fallbackNote = targetType === 0x01 ? ' → 0x66 fallback' : '';
 
     // ===== Step 1: Init (0x90) =====
     this.setFirmwareStepStatus('0x90', 'active');
-    this.addFirmwareLog(`[0x23/0x90] Init - 파일 크기: ${totalSize} bytes`);
+    this.addFirmwareLog(`[0x23/0x90] Init - TargetType 0x${
+        targetType.toString(16).padStart(2, '0')}, 파일 크기: ${totalSize} bytes`);
 
     const initFrame =
-        this.modbus.buildFastFwInit(slaveId, 0x01, 0x00, totalSize);
+        this.modbus.buildFastFwInit(slaveId, targetType, 0x00, totalSize);
     this.addFirmwareLog(`TX: ${this.modbus.bufferToHex(initFrame)}`, 'tx');
 
     const initResponse =
@@ -15195,9 +15300,9 @@ class ModbusDashboard {
 
     if (!initResponse) {
       // 응답 없음 → slave가 0x23 모름 또는 simulator
-      this.addFirmwareLog('[0x23] Init 응답 없음 → 0x66 fallback', 'warning');
+      this.addFirmwareLog(`[0x23] Init 응답 없음${fallbackNote}`, 'warning');
       this.setFirmwareStepStatus('0x90', '');
-      return {ok: false, fallback: true};
+      return {ok: false, fallback: true, error: 'Init 응답 없음'};
     }
 
     this.addFirmwareLog(`RX: ${this.modbus.bufferToHex(initResponse)}`, 'rx');
@@ -15205,13 +15310,11 @@ class ModbusDashboard {
     const initResult = this.modbus.parseFastFwResponse(initResponse);
 
     if (initResult.isException) {
-      this.addFirmwareLog(
-          `[0x23] Modbus Exception 0x${
-              initResult.exceptionCode.toString(16).padStart(
-                  2, '0')} → 0x66 fallback`,
-          'warning');
+      const exceptionText = `Modbus Exception 0x${
+          initResult.exceptionCode.toString(16).padStart(2, '0')}`;
+      this.addFirmwareLog(`[0x23] ${exceptionText}${fallbackNote}`, 'warning');
       this.setFirmwareStepStatus('0x90', '');
-      return {ok: false, fallback: true};
+      return {ok: false, fallback: true, error: `Init ${exceptionText}`};
     }
 
     if (!initResult.success) {
@@ -15219,10 +15322,14 @@ class ModbusDashboard {
       // 디바이스가 0x23 미구현을 0x23/0x90 응답 내 비정상 status로 알리는
       // 경우(표준 0xA3 exception이 아닌 경우)를 여기서 흡수한다.
       this.addFirmwareLog(
-          `[0x23] Init 실패 (${initResult.error || 'unknown'}) → 0x66 fallback`,
+          `[0x23] Init 실패 (${initResult.error || 'unknown'})${fallbackNote}`,
           'warning');
       this.setFirmwareStepStatus('0x90', '');
-      return {ok: false, fallback: true};
+      return {
+        ok: false,
+        fallback: true,
+        error: `Init 실패 (${initResult.error || 'unknown'})`
+      };
     }
 
     const {protocolVersion, status, lastOffset} = initResult.data;
