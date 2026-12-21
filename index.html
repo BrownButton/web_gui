@@ -2819,8 +2819,9 @@
                                     <button class="yaxis-mode-btn" id="yAxisModeC" title="Scale+Offset">S+O</button>
                                 </div>
                                 <span class="yaxis-mode-hint" id="yAxisModeHint" style="display:none"></span>
-                                <div class="chart-cbar-sep"></div>
-                                <label class="chart-cursor-toggle-label">
+                                <!-- chart-unwired: 화면에만 있고 코드에 연결되지 않은 컨트롤. 구현 전까지 숨김 -->
+                                <div class="chart-cbar-sep chart-unwired"></div>
+                                <label class="chart-cursor-toggle-label chart-unwired">
                                     <input type="checkbox" id="chartCursorEnabledCb"> Cursor Enabled
                                 </label>
                                 <div class="chart-cbar-right">
@@ -2844,7 +2845,7 @@
                                 <button class="chart-tab-btn active" data-tab="yaxis">Channels</button>
                                 <button class="chart-tab-btn" data-tab="trigger">Trigger</button>
                                 <button class="chart-tab-btn" data-tab="cursor">Cursor Measurement</button>
-                                <button class="chart-tab-btn" data-tab="freq">Freq.Response Function</button>
+                                <button class="chart-tab-btn chart-unwired" data-tab="freq">Freq.Response Function</button>
                             </div>
 
                             <!-- 탭 콘텐츠 -->
@@ -2875,7 +2876,7 @@
                                                         <span class="scale-offset-label">+</span>
                                                         <input type="number" class="scale-offset-input" id="chartCh1Offset" value="0" step="1">
                                                     </div>
-                                                    <select class="ch-type-select"><option>Line Chart</option></select>
+                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
                                                     <span class="channel-current-value" id="chartCh1Value">--</span>
                                                     <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
                                                         <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh1ViewMax">--</span></span>
@@ -2900,7 +2901,7 @@
                                                         <span class="scale-offset-label">+</span>
                                                         <input type="number" class="scale-offset-input" id="chartCh2Offset" value="0" step="1">
                                                     </div>
-                                                    <select class="ch-type-select"><option>Line Chart</option></select>
+                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
                                                     <span class="channel-current-value" id="chartCh2Value">--</span>
                                                     <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
                                                         <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh2ViewMax">--</span></span>
@@ -2925,7 +2926,7 @@
                                                         <span class="scale-offset-label">+</span>
                                                         <input type="number" class="scale-offset-input" id="chartCh3Offset" value="0" step="1">
                                                     </div>
-                                                    <select class="ch-type-select"><option>Line Chart</option></select>
+                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
                                                     <span class="channel-current-value" id="chartCh3Value">--</span>
                                                     <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
                                                         <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh3ViewMax">--</span></span>
@@ -2950,7 +2951,7 @@
                                                         <span class="scale-offset-label">+</span>
                                                         <input type="number" class="scale-offset-input" id="chartCh4Offset" value="0" step="1">
                                                     </div>
-                                                    <select class="ch-type-select"><option>Line Chart</option></select>
+                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
                                                     <span class="channel-current-value" id="chartCh4Value">--</span>
                                                     <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
                                                         <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh4ViewMax">--</span></span>
@@ -3040,7 +3041,7 @@
                                                         </select>
                                                     </td>
                                                 </tr>
-                                                <tr>
+                                                <tr class="chart-unwired">
                                                     <td class="chart-settings-lbl">Mode</td>
                                                     <td class="trigger-mode-cell">
                                                         <label><input type="radio" name="triggerMode" value="single"> Single</label>
@@ -3058,7 +3059,7 @@
                                                     <td class="chart-settings-lbl">Position (1~99)</td>
                                                     <td><input type="number" id="triggerPosition" value="50" min="1" max="99" class="chart-num-input"></td>
                                                 </tr>
-                                                <tr>
+                                                <tr class="chart-unwired">
                                                     <td class="chart-settings-lbl">Low freq. limit</td>
                                                     <td><input type="number" id="triggerLowFreqLimit" value="0" class="chart-num-input"></td>
                                                 </tr>
@@ -3068,12 +3069,12 @@
                                                 </tr>
                                             </table>
                                             <div class="chart-trigger-right">
-                                                <table class="chart-triggered-table">
+                                                <table class="chart-triggered-table chart-unwired">
                                                     <colgroup><col style="width:40px"><col></colgroup>
                                                     <thead><tr><th>No.</th><th>Triggered Date</th></tr></thead>
                                                     <tbody id="triggerDateList"></tbody>
                                                 </table>
-                                                <label class="chart-compare-label">
+                                                <label class="chart-compare-label chart-unwired">
                                                     <input type="checkbox" id="chartCompareChart"> Compare Chart
                                                 </label>
                                                 <div class="trigger-status-pill" style="margin-top:4px">
@@ -3088,12 +3089,12 @@
                                 <div class="chart-tab-pane" id="chartTabCursor">
                                     <fieldset class="chart-fieldset">
                                         <legend>Cursor Measurement</legend>
-                                        <span class="chart-tab-hint">툴바에서 "Cursor Enabled"를 체크한 후 차트를 클릭하면 커서 측정값이 표시됩니다.</span>
+                                        <span class="chart-tab-hint">차트 위에 마우스를 올리면 오른쪽 위에 그 시각의 채널 값이 표시됩니다. 차트를 우클릭하면 마커가 생기고, 마커 두 개의 시각과 시간 차(Δ)가 차트 아래쪽에 표시됩니다. 세 번째 우클릭은 마커를 지우고 새로 시작합니다.</span>
                                     </fieldset>
                                 </div>
 
                                 <!-- Freq.Response Function 탭 -->
-                                <div class="chart-tab-pane" id="chartTabFreq">
+                                <div class="chart-tab-pane chart-unwired" id="chartTabFreq">
                                     <fieldset class="chart-fieldset">
                                         <legend>Freq.Response Function</legend>
                                         <span class="chart-tab-hint">준비 중입니다.</span>

@@ -8211,6 +8211,11 @@ body.chart-active .chart-page-container {
     --tc-font:     -apple-system, BlinkMacSystemFont, 'Pretendard', 'Inter', 'Noto Sans KR', sans-serif;
 }
 
+/* 화면에만 있고 코드에 연결되지 않은 Chart 컨트롤(index.html의 chart-unwired). 구현 전까지 숨김 */
+.chart-unwired {
+    display: none !important;
+}
+
 /* ── 하단 패널 래퍼 ── */
 .chart-bottom-panel {
     flex-shrink: 0;
