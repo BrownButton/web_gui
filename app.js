@@ -260,6 +260,8 @@ class ChartManager {
     // Trigger settings
     this.trigger = {
       channel: 0,
+      // 레벨선을 그릴 채널(트리거 소스가 CH1~CH4일 때 그 번호). -1이면 그리지 않음
+      levelChannel: -1,
       edge: 'rising',  // 'rising', 'falling', 'both'
       level: 500,
       preSamples: 100,
@@ -1545,18 +1547,7 @@ class ChartManager {
       for (let k = startIdx; k <= endIdx; k++) {
         const point = ch.data[k];
         const x = this.chartToScreenX(point.t);
-        let y;
-        if (this.yAxisMode === 'independent') {
-          const {visMin, visMax} = this.getChVisRange(ch);
-          y = this.valueToScreenY(point.v, visMin, visMax);
-        } else if (this.yAxisMode === 'normalize') {
-          const range = (ch.chYMax ?? 1) - (ch.chYMin ?? 0);
-          const normalized =
-              range !== 0 ? ((point.v - (ch.chYMin ?? 0)) / range) * 100 : 50;
-          y = this.chartToScreenY(normalized);
-        } else {
-          y = this.chartToScreenY(point.v * ch.scale + ch.offset);
-        }
+        const y = this.channelValueToScreenY(ch, point.v);
 
         if (!started) {
           ctx.moveTo(x, y);
@@ -1571,6 +1562,23 @@ class ChartManager {
     ctx.restore();
   }
 
+  /**
+   * 채널 값을 화면 Y로 바꿈. Y축 방식(Ind, Norm, S+O)마다 drawData()가 파형을
+   * 그리는 식과 같음
+   */
+  channelValueToScreenY(ch, v) {
+    if (this.yAxisMode === 'independent') {
+      const {visMin, visMax} = this.getChVisRange(ch);
+      return this.valueToScreenY(v, visMin, visMax);
+    }
+    if (this.yAxisMode === 'normalize') {
+      const range = (ch.chYMax ?? 1) - (ch.chYMin ?? 0);
+      const normalized = range !== 0 ? ((v - (ch.chYMin ?? 0)) / range) * 100 : 50;
+      return this.chartToScreenY(normalized);
+    }
+    return this.chartToScreenY(v * ch.scale + ch.offset);
+  }
+
   drawTriggerLevel() {
     const ctx = this.ctx;
     const left = this.chartMargins.left;
@@ -1578,23 +1586,14 @@ class ChartManager {
     const top = this.chartMargins.top;
     const bottom = this.height - this.chartMargins.bottom;
 
-    // 트리거 레벨 수평선 (hardware trigger에서는 level이 설정된 경우에만 표시)
-    const levelVal = parseFloat(document.getElementById('triggerLevel')?.value);
-    const pickerVal = parseInt(
-        document.getElementById('triggerSourcePicker')?.dataset.selectedValue ??
-        255);
-    if (!isNaN(levelVal) &&
-        pickerVal !== 255) {  // Immediate(0xFF=255)가 아닌 경우에만 레벨선 표시
-      let y;
-      if (this.yAxisMode === 'independent') {
-        const ch = this.channels[this.trigger.channel];
-        const yMin = ch?.chYMin ?? this.yMin;
-        const yMax = ch?.chYMax ?? this.yMax;
-        y = this.valueToScreenY(levelVal, yMin, yMax);
-      } else {
-        y = this.chartToScreenY(levelVal);
-      }
-
+    // 트리거 레벨 수평선: 소스 채널(CH1~CH4)의 눈금으로 그림. 즉시 트리거, CH1~CH4 밖
+    // 파라미터, 꺼진 채널은 기준 눈금이 없어 그리지 않음
+    const ch = this.channels[this.trigger.levelChannel];
+    const levelVal = this.trigger.level;
+    const y = ch && ch.enabled && Number.isFinite(levelVal) ?
+        this.channelValueToScreenY(ch, levelVal) :
+        NaN;
+    if (y >= top && y <= bottom) {
       ctx.strokeStyle = '#ffc107';
       ctx.lineWidth = 1;
       ctx.setLineDash([5, 5]);
@@ -1848,6 +1847,13 @@ class ChartManager {
 
   setTriggerLevel(level) {
     this.trigger.level = level;
+    if (!this.isRunning) this.render();
+  }
+
+  /** 레벨선을 그릴 채널 번호(0~3). -1이면 그리지 않음 */
+  setTriggerLevelChannel(index) {
+    this.trigger.levelChannel = index;
+    if (!this.isRunning) this.render();
   }
 
   setPreSamples(count) {
@@ -13148,6 +13154,7 @@ class ModbusDashboard {
       refEl.textContent = ref;
       refEl.title = ref;
     }
+    this.chartManager?.setTriggerLevelChannel(src.kind === 'ch' ? src.ch : -1);
   }
 
   /** Edge 버튼. 값은 #triggerEdge의 data-value('rising' | 'falling') */
@@ -16413,9 +16420,10 @@ class ModbusDashboard {
     // 실제 값은 startTriggerCapture() 시점에 직접 읽음.
     const triggerLevelEl = document.getElementById('triggerLevel');
     if (triggerLevelEl) {
-      triggerLevelEl.addEventListener('change', () => {
-        this.chartManager.setTriggerLevel(parseFloat(triggerLevelEl.value));
-      });
+      const applyLevel = () =>
+          this.chartManager.setTriggerLevel(parseFloat(triggerLevelEl.value));
+      triggerLevelEl.addEventListener('input', applyLevel);
+      applyLevel();
     }
 
     // Export buttons
