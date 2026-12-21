@@ -89,6 +89,7 @@
 | `0x03` | CORE0 | Dual Core MCU — Core 0 |
 | `0x04` | CORE1 | Dual Core MCU — Core 1 |
 | `0x05` | FPGA | FPGA |
+| `0x06` | PFC_MCU | PFC MCU (Main MCU 경유 전달) |
 
 **TargetIndex**: 동일 타입이 여러 개일 때 인스턴스 번호. `0x00` = 첫 번째/유일.
 
@@ -97,6 +98,13 @@
 > - 인버터 포함 모델 : `MAIN_MCU` + `INVERTER_MCU(0x02, idx=0)`
 > - Dual Core 모델 : `CORE0(0x03, idx=0)` + `CORE1(0x04, idx=0)`
 > - FPGA 모델 : `MAIN_MCU` + `FPGA(0x05, idx=0)`
+> - EC FAN 3상 PFC 모델 : `MAIN_MCU` + `INVERTER_MCU(0x02, idx=0)` + `PFC_MCU(0x06, idx=0)`
+
+> **EC FAN Main 경유 다운로드:**
+> - Main 은 `0x90` 의 TargetType 으로 세션 대상을 정하고, 이후 다운로드 프레임(0x23)만 그 보드로 전달함. 다른 FC 는 다운로드 중에도 Main 이 처리함.
+> - TargetType `0x01` 은 기존 마스터와의 호환을 위해 파일 크기로 대상을 정함(112 KB 미만 Main, 이상 Inverter).
+> - Main 이 받는 TargetType 은 오브젝트 `0x27F6`(UNSIGNED16, 비트 n = TargetType n)으로 읽음. 이 오브젝트가 없는 이전 Main 은 PFC 이미지를 크기로 판단해 Inverter 에 보내므로, 마스터는 `0x27F6` 의 비트 6 을 확인한 뒤에만 `0x06` 을 보냄.
+> - PFC 이미지는 파일 끝(offset `0x1BFF0`)의 `ECFAN_PFC_V<버전>` 서명으로 가려냄. PFC 이미지는 0x66 으로 보내지 않음.
 
 ---
 
@@ -260,7 +268,7 @@
 | 0 | NodeID | 1 B | |
 | 1 | FC | 1 B | `0x23` |
 | 2 | OpCode | 1 B | `0x99` |
-| 3 | VerifyResult | 1 B | `0x00`=OK, `0x01`=CRC불일치, `0x02`=크기불일치, `0x03`=Flash읽기오류 |
+| 3 | VerifyResult | 1 B | `0x00`=OK, `0x01`=CRC불일치, `0x02`=크기불일치, `0x03`=Flash읽기오류, `0x04`=대상불일치(이미지 서명이 이 보드 것이 아님) |
 | 4–7 | DeviceCRC32 | 4 B | 장치가 Flash에서 계산한 CRC-32 (비교용) |
 | 8–9 | CRC | 2 B | CRC-16 |
 
@@ -296,7 +304,7 @@
 | 0 | NodeID | 1 B | |
 | 1 | FC | 1 B | `0x23` |
 | 2 | OpCode | 1 B | `0x9A` |
-| 3 | VerifyResult | 1 B | `0x00`=OK, `0x01`=CRC불일치, `0x02`=크기불일치, `0x03`=Flash읽기오류 |
+| 3 | VerifyResult | 1 B | `0x00`=OK, `0x01`=CRC불일치, `0x02`=크기불일치, `0x03`=Flash읽기오류, `0x04`=대상불일치(이미지 서명이 이 보드 것이 아님) |
 | 4–7 | DeviceCRC32 | 4 B | 장치가 Flash에서 계산한 CRC-32 (비교용) |
 | 8–9 | CRC | 2 B | CRC-16 |
 
