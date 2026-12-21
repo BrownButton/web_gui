@@ -2777,12 +2777,15 @@
                                 <div class="cursor-time" id="cursorTime">--</div>
                                 <div class="cursor-values" id="cursorValues"></div>
                             </div>
-                            <div class="chart-instructions" id="chartInstructions">
-                                <span>Wheel: Zoom Y</span>
-                                <span>Drag: Pan</span>
-                                <span>Right-click: Marker</span>
+                            <!-- 조작 안내와 마커 정보: X축 눈금 아래 띠(app.js CHART_X_AXIS_AREA_PX)에 둠 -->
+                            <div class="chart-canvas-hints">
+                                <div class="chart-instructions" id="chartInstructions">
+                                    <span>Wheel: Zoom Y</span>
+                                    <span>Drag: Pan</span>
+                                    <span>Right-click: Marker</span>
+                                </div>
+                                <span class="chart-markers-overlay" id="markersInfo"></span>
                             </div>
-                            <span class="chart-markers-overlay" id="markersInfo"></span>
                         </div>
 
                         <!-- ── 하단 컨트롤 패널 ──────────────────────────────────────── -->

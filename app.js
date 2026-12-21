@@ -44,6 +44,16 @@ const CHART_TARGETS = {
 const CHART_VIEW_STATS_INTERVAL_MS = 200;
 
 /**
+ * 플롯 아래 여백(px): X축 눈금 글자 20 px + 조작 안내, 마커 정보 띠 20 px
+ * (index.html .chart-canvas-hints). 일반 보기와 분할 보기가 같이 쓴다.
+ */
+const CHART_X_AXIS_AREA_PX = 40;
+
+/** 분할 보기 패널의 플롯 여백(px). 커서, 마커, 드래그 계산도 이 값을 쓴다 */
+const CHART_SPLIT_MARGIN_LEFT_PX = 60;
+const CHART_SPLIT_PANEL_TOP_PX = 14;
+
+/**
  * PFC 페이지(개발자 모드) — Main 오브젝트로 본 PFC 상태와 지령.
  * 값의 단위는 PFC 맵 단위(Common/ecfan_memory_map.h): 전압 0.1 V, 주파수 0.01 Hz,
  * 전류 0.01 A, duty 0.1 %.
@@ -260,7 +270,8 @@ class ChartManager {
     this.preTriggerBuffer = [];
 
     // Drawing margins
-    this.chartMargins = {top: 20, right: 20, bottom: 40, left: 60};
+    this.chartMargins =
+        {top: 20, right: 20, bottom: CHART_X_AXIS_AREA_PX, left: 60};
 
     // Y-axis drag state
     this.yAxisDrag = null;  // { channelIdx, startY, startOffset }
@@ -528,12 +539,16 @@ class ChartManager {
     const n = enabledChs.length;
     if (n === 0) return null;
     const panelGap = 3;
-    const panelH = Math.floor((this.height - 30 - panelGap * (n - 1)) / n);
+    const panelH = Math.floor(
+        (this.height - CHART_X_AXIS_AREA_PX - panelGap * (n - 1)) / n);
     for (let pIdx = 0; pIdx < n; pIdx++) {
       const panelTop = pIdx * (panelH + panelGap);
       const panelBottom = panelTop + panelH;
       if (y >= panelTop && y <= panelBottom) {
-        return {channelIdx: enabledChs[pIdx].i, chartHeight: panelH - 14};
+        return {
+          channelIdx: enabledChs[pIdx].i,
+          chartHeight: panelH - CHART_SPLIT_PANEL_TOP_PX
+        };
       }
     }
     return null;
@@ -552,8 +567,11 @@ class ChartManager {
   // (x,y)가 어느 채널의 Y축 위인지 반환 (-1이면 없음)
   getYAxisChannelAt(x, y) {
     if (this.splitView) {
-      // split view: 각 패널 Y축은 항상 x=60
-      if (x < 60 - 48 || x > 60 + 6) return -1;
+      // split view: 각 패널 Y축은 항상 x=CHART_SPLIT_MARGIN_LEFT_PX
+      if (x < CHART_SPLIT_MARGIN_LEFT_PX - 48 ||
+          x > CHART_SPLIT_MARGIN_LEFT_PX + 6) {
+        return -1;
+      }
       const info = this.getSplitPanelAt(y);
       return info ? info.channelIdx : -1;
     }
@@ -680,7 +698,7 @@ class ChartManager {
       infoEl.textContent = 'No markers set (Right-click to add)';
     } else if (this.markers.length === 1) {
       infoEl.textContent =
-          `M1: ${this.formatTime(this.markers[0].x)} (Click to add M2)`;
+          `M1: ${this.formatTime(this.markers[0].x)} (Right-click to add M2)`;
     } else {
       const delta = Math.abs(this.markers[1].x - this.markers[0].x);
       infoEl.textContent = `M1: ${this.formatTime(this.markers[0].x)} | M2: ${
@@ -1114,18 +1132,27 @@ class ChartManager {
   // Rendering
   render() {
     if (this.splitView) {
+      // 커서, 마커, 드래그, 휠이 분할 패널과 같은 여백으로 계산하게 맞춤.
+      // 예전에는 일반 보기의 Ind 여백(60 + 50 × (채널 수 - 1))이 남아 위치가 어긋났음
+      this.chartMargins = {
+        top: CHART_SPLIT_PANEL_TOP_PX,
+        right: 20,
+        bottom: CHART_X_AXIS_AREA_PX,
+        left: CHART_SPLIT_MARGIN_LEFT_PX,
+      };
       this.renderSplit();
       this.updateViewStats();
       return;
     }
 
     // Adjust left margin based on Y-axis mode
+    let left = 60;
     if (this.yAxisMode === 'independent') {
       const numActive = this.channels.filter(ch => ch.enabled).length;
-      this.chartMargins.left = 60 + 50 * Math.max(0, numActive - 1);
-    } else {
-      this.chartMargins.left = 60;
+      left = 60 + 50 * Math.max(0, numActive - 1);
     }
+    this.chartMargins =
+        {top: 20, right: 20, bottom: CHART_X_AXIS_AREA_PX, left};
 
     const ctx = this.ctx;
     const width = this.width;
@@ -1171,7 +1198,7 @@ class ChartManager {
     if (enabledChs.length === 0) return;
 
     const n = enabledChs.length;
-    const xAxisH = 30;  // X label space shown on last panel only
+    const xAxisH = CHART_X_AXIS_AREA_PX;  // X label space shown on last panel only
     const panelGap = 3;
     const panelH = Math.floor((this.height - xAxisH - panelGap * (n - 1)) / n);
 
@@ -1203,9 +1230,9 @@ class ChartManager {
       // chart bottom = panelBottom; X labels (bottom+5) are clipped
       // on non-last panels via the clip rect below.
       this.chartMargins = {
-        top: panelTop + 14,
+        top: panelTop + CHART_SPLIT_PANEL_TOP_PX,
         bottom: this.height - panelBottom,
-        left: 60,
+        left: CHART_SPLIT_MARGIN_LEFT_PX,
         right: 20,
       };
 
@@ -1247,10 +1274,14 @@ class ChartManager {
     this.yAxisMode = origYAxisMode;
     this.autoScroll = origAutoScroll;
 
+    // 트리거 시점과 마커는 모든 패널에 걸쳐 그림 (render()가 맞춘 분할 여백 기준)
+    if (this.mode === 'trigger') this.drawTriggerTimeLine();
+    this.drawMarkers();
+
     // Cursor vertical line spanning all panels
     if (this.showCursor && this.cursorPos) {
       const x = this.cursorPos.x;
-      const mLeft = 60;
+      const mLeft = CHART_SPLIT_MARGIN_LEFT_PX;
       const mRight = this.width - 20;
       if (x >= mLeft && x <= mRight) {
         const totalH = n * (panelH + panelGap) - panelGap;
@@ -1571,7 +1602,16 @@ class ChartManager {
       ctx.fillText(`T:${levelVal}`, right - 2, y - 3);
     }
 
-    // 트리거 시점 수직선 (loadTriggerData 완료 후 t=0 위치)
+    this.drawTriggerTimeLine();
+  }
+
+  // 트리거 시점 수직선 (loadTriggerData 완료 후 t=0 위치). 분할 보기도 이것을 씀
+  drawTriggerTimeLine() {
+    const ctx = this.ctx;
+    const left = this.chartMargins.left;
+    const right = this.width - this.chartMargins.right;
+    const top = this.chartMargins.top;
+    const bottom = this.height - this.chartMargins.bottom;
     if (this.triggerTimeMs !== undefined) {
       const x = this.chartToScreenX(this.triggerTimeMs);
       if (x >= left && x <= right) {
