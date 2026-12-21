@@ -8240,7 +8240,8 @@ body.chart-active .chart-page-container {
 .chart-capture-locked input:disabled:not(.ch-range-input),
 .chart-capture-locked .param-picker-trigger:disabled,
 .chart-capture-locked .chart-seg button:disabled,
-.chart-capture-locked .chart-src-chip:disabled {
+.chart-capture-locked .chart-src-chip:disabled,
+.chart-capture-locked .chart-acq-mini-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
@@ -8815,7 +8816,21 @@ body.chart-active .chart-page-container {
     text-overflow: ellipsis;
     min-width: 0;
 }
-.chart-acq-range { width: 104px; accent-color: var(--tc-blue); }
+.chart-acq-range { width: 88px; accent-color: var(--tc-blue); }
+/* Position 50% 되돌림 버튼 */
+.chart-acq-mini-btn {
+    padding: 2px 6px;
+    border: none;
+    border-radius: var(--tc-radius);
+    background: var(--tc-surface);
+    color: var(--tc-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--tc-font);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.chart-acq-mini-btn:hover { background: #dde1e7; }
 .chart-seg-sm button { padding: 3px 9px; font-size: 11px; }
 
 /* Trigger 소스 칩: CH1~CH4(채널 색 점), 즉시, ⋯(다른 파라미터) */
