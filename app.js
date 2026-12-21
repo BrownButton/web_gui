@@ -12,6 +12,9 @@
  */
 const CHART_TICK_MS = 0.0625;
 
+/** Continuous 수집의 최소 샘플링 주기(틱). 320틱 = 20 ms */
+const CHART_CONTINUOUS_MIN_PERIOD = 320;
+
 /**
  * 차트 대상 보드별 설정.
  * - inverter: Main이 FC64·FC65를 Inverter로 전달
@@ -42,6 +45,16 @@ const CHART_TARGETS = {
  * 정지 상태에서는 pan/zoom 즉시 갱신한다.
  */
 const CHART_VIEW_STATS_INTERVAL_MS = 200;
+
+/**
+ * 플롯 아래 여백(px): X축 눈금 글자 20 px + 조작 안내, 마커 정보 띠 20 px
+ * (index.html .chart-canvas-hints). 일반 보기와 분할 보기가 같이 쓴다.
+ */
+const CHART_X_AXIS_AREA_PX = 40;
+
+/** 분할 보기 패널의 플롯 여백(px). 커서, 마커, 드래그 계산도 이 값을 쓴다 */
+const CHART_SPLIT_MARGIN_LEFT_PX = 60;
+const CHART_SPLIT_PANEL_TOP_PX = 14;
 
 /**
  * PFC 페이지(개발자 모드) — Main 오브젝트로 본 PFC 상태와 지령.
@@ -247,6 +260,8 @@ class ChartManager {
     // Trigger settings
     this.trigger = {
       channel: 0,
+      // 레벨선을 그릴 채널(트리거 소스가 CH1~CH4일 때 그 번호). -1이면 그리지 않음
+      levelChannel: -1,
       edge: 'rising',  // 'rising', 'falling', 'both'
       level: 500,
       preSamples: 100,
@@ -260,7 +275,8 @@ class ChartManager {
     this.preTriggerBuffer = [];
 
     // Drawing margins
-    this.chartMargins = {top: 20, right: 20, bottom: 40, left: 60};
+    this.chartMargins =
+        {top: 20, right: 20, bottom: CHART_X_AXIS_AREA_PX, left: 60};
 
     // Y-axis drag state
     this.yAxisDrag = null;  // { channelIdx, startY, startOffset }
@@ -528,12 +544,16 @@ class ChartManager {
     const n = enabledChs.length;
     if (n === 0) return null;
     const panelGap = 3;
-    const panelH = Math.floor((this.height - 30 - panelGap * (n - 1)) / n);
+    const panelH = Math.floor(
+        (this.height - CHART_X_AXIS_AREA_PX - panelGap * (n - 1)) / n);
     for (let pIdx = 0; pIdx < n; pIdx++) {
       const panelTop = pIdx * (panelH + panelGap);
       const panelBottom = panelTop + panelH;
       if (y >= panelTop && y <= panelBottom) {
-        return {channelIdx: enabledChs[pIdx].i, chartHeight: panelH - 14};
+        return {
+          channelIdx: enabledChs[pIdx].i,
+          chartHeight: panelH - CHART_SPLIT_PANEL_TOP_PX
+        };
       }
     }
     return null;
@@ -552,8 +572,11 @@ class ChartManager {
   // (x,y)가 어느 채널의 Y축 위인지 반환 (-1이면 없음)
   getYAxisChannelAt(x, y) {
     if (this.splitView) {
-      // split view: 각 패널 Y축은 항상 x=60
-      if (x < 60 - 48 || x > 60 + 6) return -1;
+      // split view: 각 패널 Y축은 항상 x=CHART_SPLIT_MARGIN_LEFT_PX
+      if (x < CHART_SPLIT_MARGIN_LEFT_PX - 48 ||
+          x > CHART_SPLIT_MARGIN_LEFT_PX + 6) {
+        return -1;
+      }
       const info = this.getSplitPanelAt(y);
       return info ? info.channelIdx : -1;
     }
@@ -680,7 +703,7 @@ class ChartManager {
       infoEl.textContent = 'No markers set (Right-click to add)';
     } else if (this.markers.length === 1) {
       infoEl.textContent =
-          `M1: ${this.formatTime(this.markers[0].x)} (Click to add M2)`;
+          `M1: ${this.formatTime(this.markers[0].x)} (Right-click to add M2)`;
     } else {
       const delta = Math.abs(this.markers[1].x - this.markers[0].x);
       infoEl.textContent = `M1: ${this.formatTime(this.markers[0].x)} | M2: ${
@@ -1010,6 +1033,11 @@ class ChartManager {
     }
   }
 
+  /** 어느 채널에든 수집한 데이터가 있으면 true */
+  hasData() {
+    return this.channels.some(ch => ch.data.length > 0);
+  }
+
   updateStatus(status) {
     const el = document.getElementById('chartStatus');
     if (el) el.textContent = status;
@@ -1114,18 +1142,27 @@ class ChartManager {
   // Rendering
   render() {
     if (this.splitView) {
+      // 커서, 마커, 드래그, 휠이 분할 패널과 같은 여백으로 계산하게 맞춤.
+      // 예전에는 일반 보기의 Ind 여백(60 + 50 × (채널 수 - 1))이 남아 위치가 어긋났음
+      this.chartMargins = {
+        top: CHART_SPLIT_PANEL_TOP_PX,
+        right: 20,
+        bottom: CHART_X_AXIS_AREA_PX,
+        left: CHART_SPLIT_MARGIN_LEFT_PX,
+      };
       this.renderSplit();
       this.updateViewStats();
       return;
     }
 
     // Adjust left margin based on Y-axis mode
+    let left = 60;
     if (this.yAxisMode === 'independent') {
       const numActive = this.channels.filter(ch => ch.enabled).length;
-      this.chartMargins.left = 60 + 50 * Math.max(0, numActive - 1);
-    } else {
-      this.chartMargins.left = 60;
+      left = 60 + 50 * Math.max(0, numActive - 1);
     }
+    this.chartMargins =
+        {top: 20, right: 20, bottom: CHART_X_AXIS_AREA_PX, left};
 
     const ctx = this.ctx;
     const width = this.width;
@@ -1171,7 +1208,7 @@ class ChartManager {
     if (enabledChs.length === 0) return;
 
     const n = enabledChs.length;
-    const xAxisH = 30;  // X label space shown on last panel only
+    const xAxisH = CHART_X_AXIS_AREA_PX;  // X label space shown on last panel only
     const panelGap = 3;
     const panelH = Math.floor((this.height - xAxisH - panelGap * (n - 1)) / n);
 
@@ -1203,9 +1240,9 @@ class ChartManager {
       // chart bottom = panelBottom; X labels (bottom+5) are clipped
       // on non-last panels via the clip rect below.
       this.chartMargins = {
-        top: panelTop + 14,
+        top: panelTop + CHART_SPLIT_PANEL_TOP_PX,
         bottom: this.height - panelBottom,
-        left: 60,
+        left: CHART_SPLIT_MARGIN_LEFT_PX,
         right: 20,
       };
 
@@ -1247,10 +1284,14 @@ class ChartManager {
     this.yAxisMode = origYAxisMode;
     this.autoScroll = origAutoScroll;
 
+    // 트리거 시점과 마커는 모든 패널에 걸쳐 그림 (render()가 맞춘 분할 여백 기준)
+    if (this.mode === 'trigger') this.drawTriggerTimeLine();
+    this.drawMarkers();
+
     // Cursor vertical line spanning all panels
     if (this.showCursor && this.cursorPos) {
       const x = this.cursorPos.x;
-      const mLeft = 60;
+      const mLeft = CHART_SPLIT_MARGIN_LEFT_PX;
       const mRight = this.width - 20;
       if (x >= mLeft && x <= mRight) {
         const totalH = n * (panelH + panelGap) - panelGap;
@@ -1506,18 +1547,7 @@ class ChartManager {
       for (let k = startIdx; k <= endIdx; k++) {
         const point = ch.data[k];
         const x = this.chartToScreenX(point.t);
-        let y;
-        if (this.yAxisMode === 'independent') {
-          const {visMin, visMax} = this.getChVisRange(ch);
-          y = this.valueToScreenY(point.v, visMin, visMax);
-        } else if (this.yAxisMode === 'normalize') {
-          const range = (ch.chYMax ?? 1) - (ch.chYMin ?? 0);
-          const normalized =
-              range !== 0 ? ((point.v - (ch.chYMin ?? 0)) / range) * 100 : 50;
-          y = this.chartToScreenY(normalized);
-        } else {
-          y = this.chartToScreenY(point.v * ch.scale + ch.offset);
-        }
+        const y = this.channelValueToScreenY(ch, point.v);
 
         if (!started) {
           ctx.moveTo(x, y);
@@ -1532,6 +1562,23 @@ class ChartManager {
     ctx.restore();
   }
 
+  /**
+   * 채널 값을 화면 Y로 바꿈. Y축 방식(Ind, Norm, S+O)마다 drawData()가 파형을
+   * 그리는 식과 같음
+   */
+  channelValueToScreenY(ch, v) {
+    if (this.yAxisMode === 'independent') {
+      const {visMin, visMax} = this.getChVisRange(ch);
+      return this.valueToScreenY(v, visMin, visMax);
+    }
+    if (this.yAxisMode === 'normalize') {
+      const range = (ch.chYMax ?? 1) - (ch.chYMin ?? 0);
+      const normalized = range !== 0 ? ((v - (ch.chYMin ?? 0)) / range) * 100 : 50;
+      return this.chartToScreenY(normalized);
+    }
+    return this.chartToScreenY(v * ch.scale + ch.offset);
+  }
+
   drawTriggerLevel() {
     const ctx = this.ctx;
     const left = this.chartMargins.left;
@@ -1539,23 +1586,14 @@ class ChartManager {
     const top = this.chartMargins.top;
     const bottom = this.height - this.chartMargins.bottom;
 
-    // 트리거 레벨 수평선 (hardware trigger에서는 level이 설정된 경우에만 표시)
-    const levelVal = parseFloat(document.getElementById('triggerLevel')?.value);
-    const pickerVal = parseInt(
-        document.getElementById('triggerSourcePicker')?.dataset.selectedValue ??
-        255);
-    if (!isNaN(levelVal) &&
-        pickerVal !== 255) {  // Immediate(0xFF=255)가 아닌 경우에만 레벨선 표시
-      let y;
-      if (this.yAxisMode === 'independent') {
-        const ch = this.channels[this.trigger.channel];
-        const yMin = ch?.chYMin ?? this.yMin;
-        const yMax = ch?.chYMax ?? this.yMax;
-        y = this.valueToScreenY(levelVal, yMin, yMax);
-      } else {
-        y = this.chartToScreenY(levelVal);
-      }
-
+    // 트리거 레벨 수평선: 소스 채널(CH1~CH4)의 눈금으로 그림. 즉시 트리거, CH1~CH4 밖
+    // 파라미터, 꺼진 채널은 기준 눈금이 없어 그리지 않음
+    const ch = this.channels[this.trigger.levelChannel];
+    const levelVal = this.trigger.level;
+    const y = ch && ch.enabled && Number.isFinite(levelVal) ?
+        this.channelValueToScreenY(ch, levelVal) :
+        NaN;
+    if (y >= top && y <= bottom) {
       ctx.strokeStyle = '#ffc107';
       ctx.lineWidth = 1;
       ctx.setLineDash([5, 5]);
@@ -1571,7 +1609,16 @@ class ChartManager {
       ctx.fillText(`T:${levelVal}`, right - 2, y - 3);
     }
 
-    // 트리거 시점 수직선 (loadTriggerData 완료 후 t=0 위치)
+    this.drawTriggerTimeLine();
+  }
+
+  // 트리거 시점 수직선 (loadTriggerData 완료 후 t=0 위치). 분할 보기도 이것을 씀
+  drawTriggerTimeLine() {
+    const ctx = this.ctx;
+    const left = this.chartMargins.left;
+    const right = this.width - this.chartMargins.right;
+    const top = this.chartMargins.top;
+    const bottom = this.height - this.chartMargins.bottom;
     if (this.triggerTimeMs !== undefined) {
       const x = this.chartToScreenX(this.triggerTimeMs);
       if (x >= left && x <= right) {
@@ -1800,6 +1847,13 @@ class ChartManager {
 
   setTriggerLevel(level) {
     this.trigger.level = level;
+    if (!this.isRunning) this.render();
+  }
+
+  /** 레벨선을 그릴 채널 번호(0~3). -1이면 그리지 않음 */
+  setTriggerLevelChannel(index) {
+    this.trigger.levelChannel = index;
+    if (!this.isRunning) this.render();
   }
 
   setPreSamples(count) {
@@ -2432,6 +2486,8 @@ class ModbusDashboard {
     this.miniChartHall = null;
     this.miniChartCurrent = null;
     this.miniChartRunning = {hall: false, current: false, offsetHall: false};
+    // 메인 차트 수집 번호. 시작과 정지마다 올려 이전 수집의 루프가 끝나게 함
+    this.chartCaptureSession = 0;
     this.offsetHallChart = null;
     this.offsetPolarChart = null;  // Clarke α-β 극좌표 차트 (Offset 탭)
     this.hallCalibSynthesis = null;  // Inverter 홀 캘리브레이션 측정 행렬 (readHallCalibResult)
@@ -12691,6 +12747,14 @@ class ModbusDashboard {
     if (!Object.prototype.hasOwnProperty.call(CHART_TARGETS, target)) return;
     this.chartTarget = target;
     localStorage.setItem('chartTarget', target);
+    this._renderChartTarget();
+
+    // 이전 대상의 파형이 새 대상의 채널 이름 아래 남지 않게 지움
+    if (this.chartManager) this.chartManager.clearData();
+    for (let i = 0; i < 4; i++) {
+      const valueEl = document.getElementById(`chartCh${i + 1}Value`);
+      if (valueEl) valueEl.textContent = '--';
+    }
 
     // 이전 대상의 팝업 제거
     document
@@ -12716,6 +12780,23 @@ class ModbusDashboard {
 
     this.initChartChannelPickers();
     this.initTriggerSourcePicker();
+  }
+
+  /**
+   * 차트 채널, 트리거 소스 팝업을 바깥 클릭으로 닫는 문서 리스너를 한 번만 등록.
+   * 대상을 바꿀 때마다 팝업을 다시 만들므로 팝업마다 등록하면 리스너가 쌓임
+   */
+  _installChartPickerOutsideClick() {
+    if (this._chartPickerOutsideClickInstalled) return;
+    this._chartPickerOutsideClickInstalled = true;
+    document.addEventListener('click', () => {
+      document
+          .querySelectorAll(
+              '.param-picker-popup[data-chart-ch-idx], #triggerSourcePickerPopup')
+          .forEach(p => {
+            p.style.display = 'none';
+          });
+    });
   }
 
   /**
@@ -12775,6 +12856,7 @@ class ModbusDashboard {
             saved[i].value = item.dataset.value;
             saved[i].label = `${name} (${hex})`;
             localStorage.setItem(settingsKey, JSON.stringify(saved));
+            this._syncTriggerSource();
           });
 
       // Search
@@ -12827,9 +12909,7 @@ class ModbusDashboard {
 
       popup.addEventListener('click', (e) => e.stopPropagation());
 
-      document.addEventListener('click', () => {
-        popup.style.display = 'none';
-      });
+      this._installChartPickerOutsideClick();
 
       // Pre-select default channel
       const defNum = defaults[i];
@@ -12933,11 +13013,11 @@ class ModbusDashboard {
           const addrEl = item.querySelector('.param-picker-addr');
           const name = item.childNodes[0].textContent.trim();
           const hex = addrEl ? addrEl.textContent.trim() : '';
-          triggerBtn.dataset.selectedValue = item.dataset.value;
           triggerBtn.querySelector('.param-picker-trigger-label').textContent =
               `${name} (${hex})`;
           triggerBtn.classList.add('has-selection');
           popup.style.display = 'none';
+          this._selectTriggerSourceValue(item.dataset.value, `${name} (${hex})`);
         });
 
     // 검색
@@ -12990,15 +13070,129 @@ class ModbusDashboard {
 
     popup.addEventListener('click', (e) => e.stopPropagation());
 
-    document.addEventListener('click', () => {
-      popup.style.display = 'none';
-    });
+    this._installChartPickerOutsideClick();
 
     // 기본 선택: Immediate Trigger
-    triggerBtn.dataset.selectedValue = '255';
     triggerBtn.querySelector('.param-picker-trigger-label').textContent =
         'Immediate Trigger (0xFF)';
     triggerBtn.classList.add('has-selection');
+    this.setTriggerSource({kind: 'imm'});
+  }
+
+  /**
+   * 트리거 소스를 정함. CH1~CH4는 그 채널에 지금 고른 파라미터가 소스이고, 채널의
+   * 파라미터를 바꾸면 소스도 따라감. 실제 값은 #triggerSourcePicker의
+   * data-selected-value에 두어 startTriggerCapture()가 읽음
+   * @param {{kind: 'imm'}|{kind: 'ch', ch: number}|
+   *     {kind: 'param', value: number, label: string}} src
+   */
+  setTriggerSource(src) {
+    this.triggerSource = src;
+    this._syncTriggerSource();
+  }
+
+  /** ⋯ 피커에서 고른 값. 0xFF는 즉시, CH1~CH4의 파라미터와 같으면 그 채널 */
+  _selectTriggerSourceValue(value, label) {
+    const v = parseInt(value);
+    if (isNaN(v) || v === 0xFF) {
+      this.setTriggerSource({kind: 'imm'});
+      return;
+    }
+    const ch = [0, 1, 2, 3].find(
+        i => parseInt(document.getElementById(`chartCh${i + 1}Trigger`)
+                          ?.dataset.selectedValue) === v);
+    this.setTriggerSource(
+        ch !== undefined ? {kind: 'ch', ch} : {kind: 'param', value: v, label});
+  }
+
+  /** CH 칩과 Level 기준 표시에 쓰는 채널 파라미터 이름(번호 표기 제외) */
+  _getChartChannelName(i) {
+    const label = document
+        .querySelector(`#chartCh${i + 1}Trigger .param-picker-trigger-label`)
+        ?.textContent ?? '';
+    return label.replace(/\s*\(0x[0-9A-Fa-f]+\)\s*$/, '').trim();
+  }
+
+  /** 소스 칩, 소스 값, Level 기준 표시를 this.triggerSource에 맞춤 */
+  _syncTriggerSource() {
+    const src = this.triggerSource || {kind: 'imm'};
+    let value = 0xFF;
+    let ref = '즉시: 조건 없이 바로 수집';
+    if (src.kind === 'ch') {
+      const v = parseInt(document.getElementById(`chartCh${src.ch + 1}Trigger`)
+                             ?.dataset.selectedValue);
+      value = isNaN(v) ? 0xFF : v;
+      ref = `CH${src.ch + 1} ${this._getChartChannelName(src.ch)} 기준`;
+    } else if (src.kind === 'param') {
+      value = src.value;
+      ref = `${src.label} 기준`;
+    }
+    const pickerBtn = document.getElementById('triggerSourcePicker');
+    if (pickerBtn) pickerBtn.dataset.selectedValue = String(value);
+    const card = document.getElementById('chartAcqCard');
+    if (card) card.dataset.src = src.kind;
+
+    document.querySelectorAll('#triggerSourceChips .chart-src-chip')
+        .forEach(chip => {
+          let on;
+          if (chip.dataset.ch !== undefined) {
+            const i = parseInt(chip.dataset.ch);
+            on = src.kind === 'ch' && src.ch === i;
+            const dot = chip.querySelector('i');
+            if (dot) dot.style.background = this.chartManager?.channels[i]?.color ?? '';
+            chip.title = `CH${i + 1} ${this._getChartChannelName(i)}`;
+          } else if (chip.dataset.imm) {
+            on = src.kind === 'imm';
+          } else {
+            on = src.kind === 'param';
+          }
+          chip.classList.toggle('on', on);
+          chip.setAttribute('aria-pressed', String(on));
+        });
+    const refEl = document.getElementById('triggerLevelRef');
+    if (refEl) {
+      refEl.textContent = ref;
+      refEl.title = ref;
+    }
+    this.chartManager?.setTriggerLevelChannel(src.kind === 'ch' ? src.ch : -1);
+  }
+
+  /** Edge 버튼. 값은 #triggerEdge의 data-value('rising' | 'falling') */
+  _setTriggerEdge(edge) {
+    const el = document.getElementById('triggerEdge');
+    if (!el) return;
+    el.dataset.value = edge;
+    el.querySelectorAll('button[data-edge]').forEach(btn => {
+      const on = btn.dataset.edge === edge;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  /** 시간(ms)을 "0.38 ms", "64.0 ms", "1.02 s"처럼 표시 */
+  _formatChartDuration(ms) {
+    if (ms < 10) return `${ms.toFixed(2)} ms`;
+    if (ms < 1000) return `${ms.toFixed(1)} ms`;
+    return `${(ms / 1000).toFixed(2)} s`;
+  }
+
+  /** Capture 길이(주기 × 샘플 수)와 Position에 따른 트리거 앞뒤 시간을 표시 */
+  _updateTriggerCaptureInfo() {
+    const ticks = parseInt(document.getElementById('chartSampleRate')?.value) || 0;
+    const n = parseInt(document.getElementById('triggerNumData')?.value) || 0;
+    const posEl = document.getElementById('triggerPosition');
+    const pos = parseInt(posEl?.value) || 0;
+    const periodMs = ticks * CHART_TICK_MS;
+    // startTriggerCapture()의 preTriggerSamples와 같은 식
+    const pre = Math.round(n * pos / 100);
+    const lenEl = document.getElementById('triggerCaptureLength');
+    if (lenEl) lenEl.textContent = this._formatChartDuration(n * periodMs);
+    const textEl = document.getElementById('triggerPositionText');
+    if (textEl) {
+      textEl.innerHTML = `앞 <b>${this._formatChartDuration(pre * periodMs)}</b>` +
+          ` | 뒤 <b>${this._formatChartDuration((n - pre) * periodMs)}</b>`;
+    }
+    if (posEl) posEl.title = `Position ${pos} % (트리거 앞 ${pre}샘플)`;
   }
 
   /**
@@ -16163,29 +16357,6 @@ class ModbusDashboard {
     // Initialize Chart Manager
     this.chartManager = new ChartManager('mainChart');
 
-    // Mode toggle buttons
-    const continuousBtn = document.getElementById('chartModeContinuous');
-    const triggerBtn = document.getElementById('chartModeTrigger');
-    const triggerPanel = document.getElementById('chartTriggerPanel');
-
-    if (continuousBtn) {
-      continuousBtn.addEventListener('click', () => {
-        continuousBtn.classList.add('active');
-        triggerBtn.classList.remove('active');
-        triggerPanel.style.display = 'none';
-        this.chartManager.setMode('continuous');
-      });
-    }
-
-    if (triggerBtn) {
-      triggerBtn.addEventListener('click', () => {
-        triggerBtn.classList.add('active');
-        continuousBtn.classList.remove('active');
-        triggerPanel.style.display = 'block';
-        this.chartManager.setMode('trigger');
-      });
-    }
-
     // Control buttons
     const startBtn = document.getElementById('chartStartBtn');
     const stopBtn = document.getElementById('chartStopBtn');
@@ -16249,9 +16420,10 @@ class ModbusDashboard {
     // 실제 값은 startTriggerCapture() 시점에 직접 읽음.
     const triggerLevelEl = document.getElementById('triggerLevel');
     if (triggerLevelEl) {
-      triggerLevelEl.addEventListener('change', () => {
-        this.chartManager.setTriggerLevel(parseFloat(triggerLevelEl.value));
-      });
+      const applyLevel = () =>
+          this.chartManager.setTriggerLevel(parseFloat(triggerLevelEl.value));
+      triggerLevelEl.addEventListener('input', applyLevel);
+      applyLevel();
     }
 
     // Export buttons
@@ -16336,7 +16508,7 @@ class ModbusDashboard {
     // 차트 대상 보드 (Inverter / PFC)
     const targetEl = document.getElementById('chartTarget');
     if (targetEl) {
-      targetEl.value = this.chartTarget;
+      this._renderChartTarget();
       targetEl.addEventListener('change', () => {
         if (this.chartRunning || this.triggerRunning) {
           targetEl.value = this.chartTarget;
@@ -16348,25 +16520,6 @@ class ModbusDashboard {
     }
 
     // ── 새 UI 요소 연결 ──────────────────────────────────────────
-
-    // 탭 전환
-    document.querySelectorAll('.chart-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.chart-tab-btn')
-            .forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.chart-tab-pane')
-            .forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        const tabId = {
-          yaxis: 'chartTabYAxis',
-          trigger: 'chartTabTrigger',
-          cursor: 'chartTabCursor',
-          freq: 'chartTabFreq'
-        }[btn.dataset.tab];
-        const pane = document.getElementById(tabId);
-        if (pane) pane.classList.add('active');
-      });
-    });
 
     // 패널 접기/펼치기
     const collapseBtn = document.getElementById('chartPanelCollapseBtn');
@@ -16391,6 +16544,8 @@ class ModbusDashboard {
       const mult = parseInt(timeSpanMultEl?.value ?? 250);
       const ms = ticks * CHART_TICK_MS * mult;
       if (timeSpanSecEl) timeSpanSecEl.textContent = (ms / 1000).toFixed(3);
+      const periodEl = document.getElementById('chartTimeSpanPeriod');
+      if (periodEl) periodEl.textContent = this._formatChartPeriod(ticks);
       this.chartManager.setTimeScale(ms);
     };
 
@@ -16415,36 +16570,38 @@ class ModbusDashboard {
       });
     updateTimeScale();
 
-    // X-Axis: Mode (Continuous / Trigger) — 기존 chartMode 로직 연결
-    const timeModeEl = document.getElementById('chartTimeBaseMode');
+    // 수집 방식(Continuous / Trigger): 수집 카드 머리의 전환 버튼
+    document.querySelectorAll('#chartAcqCard .chart-acq-mode button')
+        .forEach(btn => {
+          btn.addEventListener(
+              'click', () => this.setChartAcqMode(btn.dataset.mode));
+        });
+    this._renderChartAcqMode();
+    this._applyChartSampleRateConstraints();
 
-    // Continuous 모드는 최소 20ms (period=320, 62.5μs 틱) 까지만 허용.
-    // Trigger 모드는 sub-ms 포함 전체 허용.
-    const CONTINUOUS_MIN_PERIOD = 320;
-    const applySampleRateConstraints = () => {
-      if (!sampleRateEl || !timeModeEl) return;
-      const isContinuous = timeModeEl.value === 'continuous';
-      let needReselect = false;
-      Array.from(sampleRateEl.options).forEach(opt => {
-        const tooFast =
-            isContinuous && parseInt(opt.value) < CONTINUOUS_MIN_PERIOD;
-        opt.disabled = tooFast;
-        opt.hidden = tooFast;
-        if (tooFast && opt.selected) needReselect = true;
-      });
-      if (needReselect) {
-        sampleRateEl.value = String(CONTINUOUS_MIN_PERIOD);
-        updateTimeScale();
-      }
-    };
-    applySampleRateConstraints();
-
-    if (timeModeEl) {
-      timeModeEl.addEventListener('change', () => {
-        applySampleRateConstraints();
-        this.chartManager.setMode(timeModeEl.value);
-      });
-    }
+    // Trigger 소스 칩(CH1~CH4, 즉시). ⋯ 칩은 initTriggerSourcePicker()가 팝업을 엶
+    document.getElementById('triggerSourceChips')
+        ?.addEventListener('click', (e) => {
+          const chip = e.target.closest('.chart-src-chip');
+          if (!chip || chip.disabled) return;
+          if (chip.dataset.ch !== undefined) {
+            this.setTriggerSource({kind: 'ch', ch: parseInt(chip.dataset.ch)});
+          } else if (chip.dataset.imm) {
+            this.setTriggerSource({kind: 'imm'});
+          }
+        });
+    document.getElementById('triggerEdge')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-edge]');
+      if (btn && !btn.disabled) this._setTriggerEdge(btn.dataset.edge);
+    });
+    ['chartSampleRate', 'triggerNumData'].forEach(id => {
+      document.getElementById(id)?.addEventListener(
+          'change', () => this._updateTriggerCaptureInfo());
+    });
+    document.getElementById('triggerPosition')
+        ?.addEventListener('input', () => this._updateTriggerCaptureInfo());
+    this._updateTriggerCaptureInfo();
+    this._syncTriggerSource();
 
     // Y-Axis: Auto 체크박스 + Min/Max 입력 → fixedYRange
     for (let i = 0; i < 4; i++) {
@@ -16509,6 +16666,9 @@ class ModbusDashboard {
     // 진행 중인 폴링 사이클이 있으면 완료 대기
     while (this.isPolling) await this.delay(5);
 
+    // HW Overview 미니차트도 FC64 스트림을 쓰므로 먼저 멈춤
+    await this._stopRunningMiniCharts();
+
     // 활성화된 채널 수집: { chIdx: 0~3, chNum: 0~254 }
     const configuredChannels = [];
     for (let i = 0; i < 4; i++) {
@@ -16542,7 +16702,9 @@ class ModbusDashboard {
     // 대상 보드의 FC (Inverter 0x64, PFC 0x74) — 정지 프레임도 이 값을 씀
     const fc = this.getChartTargetConfig().continuousFc;
     this.chartContinuousFc = fc;
+    const session = ++this.chartCaptureSession;
     this.chartRunning = true;
+    this._setChartCaptureLocked(true);
     this._startNoThrottleAudio();
     this.chartManager.clearData();
     this.chartManager.startCapture();
@@ -16571,10 +16733,7 @@ class ModbusDashboard {
       this.chartRunning = false;
       this.chartManager.stopCapture();
       if (statusEl) statusEl.textContent = 'Stopped';
-      const startBtn = document.getElementById('chartStartBtn');
-      const stopBtn = document.getElementById('chartStopBtn');
-      if (startBtn) startBtn.disabled = false;
-      if (stopBtn) stopBtn.disabled = true;
+      this._restoreChartButtons();
       return;
     }
 
@@ -16583,7 +16742,7 @@ class ModbusDashboard {
     // 데이터 루프 시작 (비동기, await 불필요)
     // 예외로 루프가 조용히 죽으면 chartRunning=true로 남아 모든 버튼 명령이
     // 큐에 갇히므로, 반드시 crash를 표면화하고 상태를 정리한다
-    this.chartDataLoop().catch(e => {
+    this.chartDataLoop(session).catch(e => {
       console.error('chartDataLoop crashed:', e);
       this.showToast(`차트 루프 오류로 중단: ${e.message}`, 'error');
       this.chartRunning = false;
@@ -16594,8 +16753,12 @@ class ModbusDashboard {
   /**
    * FC 0x64 데이터 수신 루프.
    * Status=stay(0x01)이면 즉시 재요청, Status=done(0x00)이면 짧게 대기.
+   * @param {number} session - 이 루프를 시작한 수집 번호(chartCaptureSession).
+   *     정지 직후 다시 시작해도 이전 루프가 새 수집에 끼어들지 않고 끝나게 함
    */
-  async chartDataLoop() {
+  async chartDataLoop(session) {
+    const isCurrent = () =>
+        this.chartRunning && session === this.chartCaptureSession;
     const slaveId = this.chartSlaveId;
     const fc = this.chartContinuousFc;
     let totalSamples = 0;
@@ -16608,7 +16771,7 @@ class ModbusDashboard {
     const drainQueue = () => this._drainQueueDuringStream({
       stopStream: () => this._pauseFc64Stream(slaveId, fc),
       resumeStream: async () => {
-        if (!this.chartRunning || !this._chartConfigFrame) return;
+        if (!isCurrent() || !this._chartConfigFrame) return;
         const ok =
             await this._resumeFc64Stream(slaveId, this._chartConfigFrame);
         if (!ok) {
@@ -16618,7 +16781,7 @@ class ModbusDashboard {
       },
     });
 
-    while (this.chartRunning) {
+    while (isCurrent()) {
       if (!this.writer) {
         await this.delay(50);
         continue;
@@ -16627,14 +16790,14 @@ class ModbusDashboard {
       const frame = this.modbus.buildContinuousRequest(slaveId, fc);
       const response = await this.sendAndReceiveFC64(frame, 0x03, 300);
 
-      if (!this.chartRunning) break;
+      if (!isCurrent()) break;
 
       if (!response) {
         // 스트림이 불안정해도 큐가 쌓인 채 방치되지 않도록 여기서도 소진
         await drainQueue();
         // 연속 무응답 시 스트림 자동 복구 — 외부 요인(다른 FC64 Stop 전송 등)
         // 으로 디바이스 스트림이 꺼진 경우 Configure 재전송으로 재개
-        if (++consecutiveTimeouts >= 10 && this.chartRunning &&
+        if (++consecutiveTimeouts >= 10 && isCurrent() &&
             this._chartConfigFrame) {
           consecutiveTimeouts = 0;
           this.addMonitorEntry(
@@ -16693,23 +16856,30 @@ class ModbusDashboard {
       await drainQueue();
     }
 
-    this.responseBuffer = null;
+    // 정지 뒤 새 수집이 이미 시작됐으면 그 수집의 수신 버퍼를 건드리지 않음
+    if (!this.chartRunning || session === this.chartCaptureSession) {
+      this.responseBuffer = null;
+    }
     await this._flushQueueIfIdle();
   }
 
   /**
-   * Stop chart data capture — Continuous(FC 0x64) 또는 Trigger(FC 0x65) 모드
-   * 분기
+   * Stop chart data capture — Continuous(FC 0x64) 또는 Trigger(FC 0x65) 분기.
+   * 분기는 Mode 선택이 아니라 실제로 돌고 있는 수집으로 정함(실행 중 Mode를
+   * 바꾸면 FC64 루프가 멈추지 않던 문제)
    */
   async stopChartCapture() {
     if (!this.chartManager) return;
 
-    if (this.chartManager.mode === 'trigger') {
+    const triggerActive = this.triggerRunning ||
+        (!this.chartRunning && this.chartManager.mode === 'trigger');
+    if (triggerActive) {
       await this.stopTriggerCapture();
       return;
     }
 
     this.chartRunning = false;
+    this.chartCaptureSession++;
     await this.delay(50);  // 루프 종료 대기
 
     if (this.writer) {
@@ -16720,6 +16890,7 @@ class ModbusDashboard {
 
     this.chartManager.stopCapture();
     this._stopNoThrottleAudio();
+    this._setChartCaptureLocked(false);
 
     // 현재값 표시 리셋
     for (let i = 0; i < 4; i++) {
@@ -16747,6 +16918,9 @@ class ModbusDashboard {
 
     // 진행 중인 폴링 사이클 완료 대기
     while (this.isPolling) await this.delay(5);
+
+    // HW Overview 미니차트(FC64)가 같은 보드를 점유하지 않게 먼저 멈춤
+    await this._stopRunningMiniCharts();
 
     // 활성화된 채널 수집
     const configuredChannels = [];
@@ -16786,7 +16960,8 @@ class ModbusDashboard {
             parseInt(document.getElementById('triggerNumData')?.value ?? 512)));
     const level =
         parseFloat(document.getElementById('triggerLevel')?.value ?? 0);
-    const edgeStr = document.getElementById('triggerEdge')?.value ?? 'rising';
+    const edgeStr =
+        document.getElementById('triggerEdge')?.dataset.value ?? 'falling';
     const edge = edgeStr === 'falling' ? 1 : 0;  // 0=Rising, 1=Falling
 
     // 트리거 소스 채널: 피커에서 읽은 chNum (0xFF=Immediate, 그 외=Chart
@@ -16806,7 +16981,13 @@ class ModbusDashboard {
     // 대상 보드의 FC (Inverter 0x65, PFC 0x75) — 정지 프레임도 이 값을 씀
     const fc = this.getChartTargetConfig().triggerFc;
     this.chartTriggerFc = fc;
+    // 이 캡처의 번호. Stop(stopTriggerCapture)이나 새 캡처가 번호를 올리면 이
+    // 캡처의 폴링, 다운로드는 정리 없이 끝남(정리는 Stop 쪽이 함)
+    const session = ++this.chartCaptureSession;
+    const isCurrent = () =>
+        this.triggerRunning && session === this.chartCaptureSession;
     this.triggerRunning = true;
+    this._setChartCaptureLocked(true);
     this._startNoThrottleAudio();
     this.chartSlaveId = slaveId;
     this.chartManager.clearData();
@@ -16841,11 +17022,11 @@ class ModbusDashboard {
 
     // ── 3. Start + Poll (트리거 대기) ───────────────────────
     let triggered = false;
-    while (this.triggerRunning) {
+    while (isCurrent()) {
       const pollFrame = this.modbus.buildTriggerStartPoll(slaveId, fc);
       const pollResp = await this.sendAndReceiveFC65(pollFrame, 0x01, 500);
 
-      if (!this.triggerRunning) break;  // 사용자가 Stop 누름
+      if (!isCurrent()) break;  // 사용자가 Stop 누름
 
       if (pollResp) {
         const parsed = this.modbus.parseTriggerStatusResponse(pollResp);
@@ -16863,7 +17044,10 @@ class ModbusDashboard {
       await this.delay(200);  // 200ms 간격으로 폴링
     }
 
-    if (!triggered || !this.triggerRunning) {
+    // Stop을 눌렀으면 stopTriggerCapture가 정지 프레임과 화면 정리를 함
+    if (session !== this.chartCaptureSession) return;
+
+    if (!triggered || !isCurrent()) {
       // 사용자 취소
       const abortFrame = this.modbus.buildTriggerStop(slaveId, fc);
       await this.sendAndReceiveFC65(abortFrame, 0x00, 300);
@@ -16885,12 +17069,12 @@ class ModbusDashboard {
     const channelData = {};  // chIdx → float[]
     const totalWork = configuredChannels.length * numOfData;
 
-    for (let chI = 0; chI < configuredChannels.length; chI++) {
+    for (let chI = 0; chI < configuredChannels.length && isCurrent(); chI++) {
       const {chIdx, chNum} = configuredChannels[chI];
       const samples = [];
       let startAddr = 0;
 
-      while (startAddr < numOfData) {
+      while (startAddr < numOfData && isCurrent()) {
         const reqFrame = this.modbus.buildTriggerDataRequest(
             slaveId, chIdx, startAddr, fc);
         const resp = await this.sendAndReceiveFC65(reqFrame, 0x03, 500);
@@ -16921,6 +17105,9 @@ class ModbusDashboard {
       channelData[chIdx] = samples;
     }
 
+    // 다운로드 중 Stop: 받다 만 데이터로 차트를 덮어쓰지 않음
+    if (!isCurrent()) return;
+
     // ── 5. Stop ─────────────────────────────────────────────
     const finalStop = this.modbus.buildTriggerStop(slaveId, fc);
     await this.sendAndReceiveFC65(finalStop, 0x00, 300);
@@ -16944,6 +17131,7 @@ class ModbusDashboard {
    */
   async stopTriggerCapture() {
     this.triggerRunning = false;
+    this.chartCaptureSession++;
     await this.delay(100);  // 루프 종료 대기
 
     if (this.writer) {
@@ -16955,6 +17143,7 @@ class ModbusDashboard {
 
     this.chartManager.stopCapture();
     this._stopNoThrottleAudio();
+    this._setChartCaptureLocked(false);
     this.chartManager.updateTriggerStatus('Waiting');
 
     for (let i = 0; i < 4; i++) {
@@ -16966,12 +17155,112 @@ class ModbusDashboard {
     if (statusEl) statusEl.textContent = 'Stopped';
   }
 
-  /** Start/Stop/Pause 버튼 상태 복원 헬퍼 */
+  /** Start/Stop/Pause 버튼 상태 복원 헬퍼. 수집 중 잠근 설정도 풂 */
   _restoreChartButtons() {
     const startBtn = document.getElementById('chartStartBtn');
     const stopBtn = document.getElementById('chartStopBtn');
     if (startBtn) startBtn.disabled = false;
     if (stopBtn) stopBtn.disabled = true;
+    this._setChartCaptureLocked(false);
+  }
+
+  /**
+   * 수집 방식(Continuous / Trigger)을 바꿈. 바꾸면 차트 데이터가 지워지므로
+   * 데이터가 있으면 먼저 확인을 받음. 수집 중에는 버튼이 잠겨 있어 오지 않음
+   * @param {'continuous'|'trigger'} mode
+   */
+  async setChartAcqMode(mode) {
+    if (!this.chartManager || this.chartManager.mode === mode) return;
+    if (this.chartRunning || this.triggerRunning) return;
+    if (this.chartManager.hasData()) {
+      const ok = await this.showConfirm(
+          '수집 방식을 바꾸면 차트에 있는 파형이 지워집니다. 바꿀까요?',
+          '수집 방식 변경');
+      if (!ok) return;
+    }
+    this.chartManager.setMode(mode);
+    this._renderChartAcqMode();
+    this._applyChartSampleRateConstraints();
+  }
+
+  /** 수집 카드의 전환 버튼과 보이는 행을 ChartManager.mode에 맞춤 */
+  _renderChartAcqMode() {
+    const card = document.getElementById('chartAcqCard');
+    if (!card || !this.chartManager) return;
+    const mode = this.chartManager.mode;
+    card.dataset.mode = mode;
+    card.querySelectorAll('.chart-acq-mode button').forEach(btn => {
+      const on = btn.dataset.mode === mode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  /**
+   * Continuous 모드는 샘플링 20 ms(320틱) 이상만 허용하고, Trigger 모드는
+   * 0.125 ms부터 모두 허용. 고른 값이 막히면 20 ms로 바꾸고 시간 폭을 다시 계산
+   */
+  _applyChartSampleRateConstraints() {
+    const sampleRateEl = document.getElementById('chartSampleRate');
+    if (!sampleRateEl || !this.chartManager) return;
+    const isContinuous = this.chartManager.mode === 'continuous';
+    let needReselect = false;
+    Array.from(sampleRateEl.options).forEach(opt => {
+      const tooFast =
+          isContinuous && parseInt(opt.value) < CHART_CONTINUOUS_MIN_PERIOD;
+      opt.disabled = tooFast;
+      opt.hidden = tooFast;
+      if (tooFast && opt.selected) needReselect = true;
+    });
+    if (needReselect) {
+      sampleRateEl.value = String(CHART_CONTINUOUS_MIN_PERIOD);
+      sampleRateEl.dispatchEvent(new Event('change'));
+    }
+  }
+
+  /** 샘플링 주기(틱 수)를 "20 ms", "0.125 ms"처럼 표시 */
+  _formatChartPeriod(ticks) {
+    return `${+(ticks * CHART_TICK_MS).toFixed(3)} ms`;
+  }
+
+  /**
+   * 수집 중에는 수집 설정(대상, Mode, 샘플링, ID, 채널, 트리거 설정)을 잠금.
+   * 수집은 시작 때 읽은 설정으로 돌기 때문에 중간에 바꾸면 정지 경로가 어긋나거나
+   * (Mode) 채널 이름과 데이터가 어긋남(채널)
+   * @param {boolean} locked
+   */
+  _setChartCaptureLocked(locked) {
+    const ids = [
+      'chartTarget', 'chartAcqModeContinuous', 'chartAcqModeTrigger',
+      'chartSampleRate', 'chartSlaveId',
+      'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger', 'chartCh4Trigger',
+      'triggerLevel', 'triggerPosition', 'triggerNumData'
+    ];
+    const els = [
+      ...ids.map(id => document.getElementById(id)),
+      // 트리거 소스 칩(⋯ 피커 포함)과 Edge 버튼
+      ...document.querySelectorAll('#triggerSourceChips button, #triggerEdge button')
+    ];
+    els.forEach(el => {
+      if (!el) return;
+      el.disabled = locked;
+      if (locked) {
+        el.dataset.lockedTitle = el.title || '';
+        el.title = '수집 중에는 바꿀 수 없습니다. Stop 후 바꾸세요';
+      } else if (el.dataset.lockedTitle !== undefined) {
+        el.title = el.dataset.lockedTitle;
+        delete el.dataset.lockedTitle;
+      }
+    });
+    document.querySelector('.chart-bottom-panel')
+        ?.classList.toggle('chart-capture-locked', locked);
+  }
+
+  /** 실행 중인 HW Overview 미니차트를 모두 멈춤(메인 차트 시작 전) */
+  async _stopRunningMiniCharts() {
+    for (const [type, running] of Object.entries(this.miniChartRunning || {})) {
+      if (running) await this.stopMiniChart(type);
+    }
   }
 
   // ─────────────────────────────────────────────────────────
@@ -17100,7 +17389,7 @@ class ModbusDashboard {
       this.showToast('펌웨어 업데이트 중에는 차트를 시작할 수 없습니다', 'warning');
       return;
     }
-    if (this.chartRunning) {
+    if (this.chartRunning || this.triggerRunning) {
       this.showToast('Chart 탭이 실행 중입니다. 먼저 중지해주세요.', 'warning');
       return;
     }
@@ -20997,15 +21286,31 @@ class ModbusDashboard {
     await this._writePfcObject(0x2726, raw, `버스트 duty ${(raw / 10).toFixed(1)} %`);
   }
 
+  /**
+   * 차트 대상 표시: 드롭다운 값을 맞추고, PFC 이면 대상 묶음에 is-pfc 를 붙여
+   * 주황색으로 구분한다. 대상은 localStorage 에 남으므로 지금 어느 보드의
+   * 차트인지 화면에서 바로 보여야 한다.
+   */
+  _renderChartTarget() {
+    const targetEl = document.getElementById('chartTarget');
+    if (targetEl) targetEl.value = this.chartTarget;
+    const group = document.getElementById('chartTargetGroup');
+    if (group) group.classList.toggle('is-pfc', this.chartTarget === 'pfc');
+  }
+
   /** Chart 페이지를 PFC 대상(FC74·FC75)으로 연다 */
   _openPfcChart() {
     if ((this.chartRunning || this.triggerRunning) && this.chartTarget !== 'pfc') {
       this.showToast('Inverter 차트를 정지한 뒤 PFC 로 바꾸세요', 'warning');
       return;
     }
-    if (this.chartTarget !== 'pfc') this.setChartTarget('pfc');
-    const targetEl = document.getElementById('chartTarget');
-    if (targetEl) targetEl.value = 'pfc';
+    if (this.chartTarget !== 'pfc') {
+      this.setChartTarget('pfc');
+      // 대상은 저장되어 다음에 Chart 를 열어도 PFC 로 남으므로 되돌리는 곳을 알린다
+      this.showToast(
+          '차트 대상을 PFC 로 바꿨습니다. Chart 컨트롤 바 맨 앞의 "대상"에서 Inverter 로 되돌릴 수 있습니다',
+          'info', 6000);
+    }
     this.switchPage('chart');
     this._setMenuActive('chart');
   }
