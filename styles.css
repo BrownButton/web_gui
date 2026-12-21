@@ -8042,6 +8042,13 @@ select:focus {
     border: 1px solid #e2e8f0;
     white-space: nowrap;
 }
+/* 커서·마커 도움말. 안내 띠는 마우스를 캔버스로 넘기지만 이 칩은 툴팁을 띄우려고 마우스를 받음 */
+.chart-instructions .chart-help-chip {
+    color: var(--tc-blue);
+    font-weight: 600;
+    cursor: help;
+    pointer-events: auto;
+}
 
 /* Chart Marker (canvas overlay elements) */
 .chart-marker {
@@ -8231,14 +8238,15 @@ body.chart-active .chart-page-container {
 /* 수집 중 잠긴 설정(app.js _setChartCaptureLocked). Auto일 때 원래 비활성인 Min, Max 칸은 제외 */
 .chart-capture-locked select:disabled,
 .chart-capture-locked input:disabled:not(.ch-range-input),
-.chart-capture-locked .param-picker-trigger:disabled {
+.chart-capture-locked .param-picker-trigger:disabled,
+.chart-capture-locked .chart-seg button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
 
 /* ── 하단 패널 래퍼 ── */
 .chart-bottom-panel {
-    /* 페이지 높이의 55 %까지만 차지하고 넘치는 내용은 탭 내용 안에서 스크롤.
+    /* 페이지 높이의 55 %까지만 차지하고 넘치는 내용은 패널 내용 안에서 스크롤.
        예전에는 Monitor 패널을 열어 폭이 줄면 패널이 커져 차트가 0~37 px로 줄었음 */
     flex-shrink: 1;
     min-height: 0;
@@ -8504,61 +8512,15 @@ body.chart-active .chart-page-container {
 #chartTotalPoints { min-width: 6ch; }   /* 예: 720.0k */
 #chartTimeRange { min-width: 8ch; }     /* 예: 59.99s, 12m 3.4s */
 
-/* ── 탭 내비게이션 ── */
-.chart-tab-nav {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 6px 10px 0;
-    background: var(--tc-bg);
-    border-bottom: 1px solid var(--tc-line);
-    flex-shrink: 0;
-}
-
-.chart-tab-btn {
-    padding: 5px 13px;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--tc-sub);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color 0.15s, border-color 0.15s, background 0.15s;
-    border-radius: var(--tc-radius) var(--tc-radius) 0 0;
-    margin-bottom: -1px;
-    font-family: var(--tc-font);
-}
-.chart-tab-btn:hover { color: var(--tc-text); background: var(--tc-surface); }
-.chart-tab-btn.active {
-    color: var(--tc-blue);
-    border-bottom-color: var(--tc-blue);
-    font-weight: 700;
-    background: var(--tc-bg);
-}
-
-/* ── 탭 콘텐츠 ── */
-.chart-tab-content {
-    display: grid;
-    padding: 6px 12px 8px;
+/* ── 패널 내용 (채널 목록 + 수집 카드) ── */
+.chart-panel-content {
+    padding: 8px 12px 8px;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     container-type: inline-size;
     scrollbar-width: thin;
     scrollbar-color: var(--tc-line) transparent;
-}
-
-.chart-tab-pane {
-    grid-area: 1 / 1;
-    visibility: hidden;
-    pointer-events: none;
-    min-width: 0;
-}
-.chart-tab-pane.active {
-    visibility: visible;
-    pointer-events: auto;
 }
 
 /* ── Fieldset → 카드형 ── */
@@ -8597,6 +8559,7 @@ body.chart-active .chart-page-container {
     .chart-ch-timebase-layout { flex-direction: column; align-items: stretch; }
     .chart-ch-timebase-layout > .chart-panel-divider { display: none; }
     .chart-fieldset-timebase { margin-top: 6px; }
+    .chart-acq { width: auto; max-width: 480px; }
 }
 .chart-panel-divider {
     width: 1px;
@@ -8757,42 +8720,6 @@ body.chart-active .chart-page-container {
     text-align: right;
 }
 
-/* ── 설정 테이블 (X-Axis, Trigger 탭) ── */
-.chart-settings-tbl { border-collapse: collapse; width: auto; }
-.chart-settings-tbl td {
-    padding: 5px 8px 5px 0;
-    vertical-align: middle;
-    font-size: 12px;
-    color: var(--tc-text);
-    font-family: var(--tc-font);
-}
-.chart-settings-lbl {
-    white-space: nowrap;
-    color: var(--tc-sub);
-    font-weight: 600;
-    font-size: 11px;
-    min-width: 96px;    /* 130 px에서 줄여 1366 px 창에서 채널 이름 칸을 넓힘 */
-    padding-right: 14px !important;
-}
-
-.chart-settings-tbl select,
-.chart-settings-tbl input[type="number"] {
-    border: none;
-    border-radius: var(--tc-radius);
-    background: var(--tc-surface);
-    color: var(--tc-text);
-    font-size: 12px;
-    font-weight: 500;
-    padding: 4px 8px;
-    font-family: var(--tc-font);
-    transition: background 0.15s;
-}
-.chart-settings-tbl select:focus,
-.chart-settings-tbl input[type="number"]:focus {
-    outline: none;
-    background: var(--tc-blue-bg);
-}
-
 .chart-timespan-input {
     width: 66px;
     text-align: right;
@@ -8810,108 +8737,78 @@ body.chart-active .chart-page-container {
     font-family: var(--tc-font);
 }
 .chart-timespan-btn:hover { background: #dde1e7; }
-.chart-timespan-eq { font-size: 12px; color: var(--tc-sub); margin-right: 6px; }
 
-.chart-num-input {
-    width: 80px;
-    text-align: right;
-}
-
-/* ── Trigger 탭 레이아웃 ── */
-.chart-trigger-layout {
-    display: flex;
-    gap: 20px;
-    align-items: flex-start;
-    flex-wrap: wrap;
-}
-
-.chart-triggered-table {
-    border-collapse: collapse;
-    font-size: 11px;
-    min-width: 190px;
-    border-radius: var(--tc-radius);
-    overflow: hidden;
-}
-.chart-triggered-table th,
-.chart-triggered-table td {
-    padding: 4px 10px;
-    white-space: nowrap;
-    border-bottom: 1px solid var(--tc-line);
-}
-.chart-triggered-table th {
-    background: var(--tc-surface);
-    font-weight: 700;
-    color: var(--tc-sub);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    border-bottom: 2px solid var(--tc-line);
-}
-.chart-triggered-table td { color: var(--tc-text); }
-.chart-triggered-table tr:last-child td { border-bottom: none; }
-
-.chart-trigger-right {
+/* ── 수집 카드 (Continuous, Trigger 설정) ── */
+.chart-acq {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-}
-
-.trigger-mode-cell {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.trigger-mode-cell label {
-    display: flex;
-    align-items: center;
     gap: 4px;
-    font-size: 12px;
-    cursor: pointer;
-    color: var(--tc-text);
+    width: 330px;
+    font-family: var(--tc-font);
 }
-.trigger-mode-cell label input { accent-color: var(--tc-blue); }
-.trigger-fft-label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    cursor: pointer;
-    color: var(--tc-text);
-    margin-left: 8px;
-}
-.trigger-fft-label input { accent-color: var(--tc-blue); }
-
-.chart-compare-label {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11px;
-    cursor: pointer;
+.chart-acq-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.chart-acq-title {
+    font-size: 10px;
+    font-weight: 700;
     color: var(--tc-sub);
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
 }
-.chart-compare-label input { accent-color: var(--tc-blue); }
-
-.trigger-status-pill {
+.chart-seg {
     display: inline-flex;
-    align-items: center;
     background: var(--tc-surface);
-    border-radius: var(--tc-radius-pill);
-    padding: 3px 10px;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    flex-shrink: 0;
+}
+.chart-seg button {
+    border: none;
+    background: transparent;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--tc-sub);
+    font-family: var(--tc-font);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.chart-seg button.on { background: #fff; color: var(--tc-blue); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+.chart-acq-mode { flex: 1; }
+.chart-acq-mode button { flex: 1; padding: 6px 0; }
+.chart-acq-mode button[data-mode="trigger"].on { color: #d9480f; }
+
+.chart-acq-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.chart-acq-lbl {
+    width: 56px;
+    flex-shrink: 0;
+    white-space: nowrap;
     font-size: 11px;
     font-weight: 600;
     color: var(--tc-sub);
 }
-.trigger-status-pill .trigger-status-value { color: var(--tc-text); }
-
-/* ── 탭 힌트 ── */
-.chart-tab-hint {
+.chart-acq-val { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chart-acq select,
+.chart-acq input[type="number"] {
+    border: none;
+    border-radius: var(--tc-radius);
+    background: var(--tc-surface);
+    color: var(--tc-text);
     font-size: 12px;
-    color: var(--tc-sub);
-    font-style: normal;
-    font-weight: 400;
-    line-height: 1.6;
+    font-weight: 500;
+    padding: 4px 8px;
+    font-family: var(--tc-font);
+    transition: background 0.15s;
 }
+.chart-acq select:focus,
+.chart-acq input[type="number"]:focus { outline: none; background: var(--tc-blue-bg); }
+.chart-acq-num { width: 70px; text-align: right; }
+.chart-acq-calc { font-size: 11px; color: var(--tc-sub); white-space: nowrap; }
+.chart-acq-calc b { color: var(--tc-text); font-weight: 700; }
+/* 고른 방식의 행만 보임 */
+.chart-acq[data-mode="continuous"] .acq-trig-only,
+.chart-acq[data-mode="trigger"] .acq-cont-only { display: none; }
 
 /* Responsive */
 @media (max-width: 768px) {
@@ -8922,7 +8819,6 @@ body.chart-active .chart-page-container {
     }
     .chart-canvas-container { min-height: 260px; }
     .chart-control-bar { flex-wrap: wrap; padding: 6px 10px; }
-    .chart-trigger-layout { flex-direction: column; gap: 10px; }
 }
 
 /* ========================================

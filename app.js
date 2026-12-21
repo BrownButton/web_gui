@@ -12,6 +12,9 @@
  */
 const CHART_TICK_MS = 0.0625;
 
+/** Continuous 수집의 최소 샘플링 주기(틱). 320틱 = 20 ms */
+const CHART_CONTINUOUS_MIN_PERIOD = 320;
+
 /**
  * 차트 대상 보드별 설정.
  * - inverter: Main이 FC64·FC65를 Inverter로 전달
@@ -1026,6 +1029,11 @@ class ChartManager {
     if (mode === 'trigger') {
       this.updateTriggerStatus('Waiting');
     }
+  }
+
+  /** 어느 채널에든 수집한 데이터가 있으면 true */
+  hasData() {
+    return this.channels.some(ch => ch.data.length > 0);
   }
 
   updateStatus(status) {
@@ -16226,29 +16234,6 @@ class ModbusDashboard {
     // Initialize Chart Manager
     this.chartManager = new ChartManager('mainChart');
 
-    // Mode toggle buttons
-    const continuousBtn = document.getElementById('chartModeContinuous');
-    const triggerBtn = document.getElementById('chartModeTrigger');
-    const triggerPanel = document.getElementById('chartTriggerPanel');
-
-    if (continuousBtn) {
-      continuousBtn.addEventListener('click', () => {
-        continuousBtn.classList.add('active');
-        triggerBtn.classList.remove('active');
-        triggerPanel.style.display = 'none';
-        this.chartManager.setMode('continuous');
-      });
-    }
-
-    if (triggerBtn) {
-      triggerBtn.addEventListener('click', () => {
-        triggerBtn.classList.add('active');
-        continuousBtn.classList.remove('active');
-        triggerPanel.style.display = 'block';
-        this.chartManager.setMode('trigger');
-      });
-    }
-
     // Control buttons
     const startBtn = document.getElementById('chartStartBtn');
     const stopBtn = document.getElementById('chartStopBtn');
@@ -16412,25 +16397,6 @@ class ModbusDashboard {
 
     // ── 새 UI 요소 연결 ──────────────────────────────────────────
 
-    // 탭 전환
-    document.querySelectorAll('.chart-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.chart-tab-btn')
-            .forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.chart-tab-pane')
-            .forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        const tabId = {
-          yaxis: 'chartTabYAxis',
-          trigger: 'chartTabTrigger',
-          cursor: 'chartTabCursor',
-          freq: 'chartTabFreq'
-        }[btn.dataset.tab];
-        const pane = document.getElementById(tabId);
-        if (pane) pane.classList.add('active');
-      });
-    });
-
     // 패널 접기/펼치기
     const collapseBtn = document.getElementById('chartPanelCollapseBtn');
     const panelBody = document.querySelector('.chart-panel-body');
@@ -16454,6 +16420,8 @@ class ModbusDashboard {
       const mult = parseInt(timeSpanMultEl?.value ?? 250);
       const ms = ticks * CHART_TICK_MS * mult;
       if (timeSpanSecEl) timeSpanSecEl.textContent = (ms / 1000).toFixed(3);
+      const periodEl = document.getElementById('chartTimeSpanPeriod');
+      if (periodEl) periodEl.textContent = this._formatChartPeriod(ticks);
       this.chartManager.setTimeScale(ms);
     };
 
@@ -16478,36 +16446,14 @@ class ModbusDashboard {
       });
     updateTimeScale();
 
-    // X-Axis: Mode (Continuous / Trigger) — 기존 chartMode 로직 연결
-    const timeModeEl = document.getElementById('chartTimeBaseMode');
-
-    // Continuous 모드는 최소 20ms (period=320, 62.5μs 틱) 까지만 허용.
-    // Trigger 모드는 sub-ms 포함 전체 허용.
-    const CONTINUOUS_MIN_PERIOD = 320;
-    const applySampleRateConstraints = () => {
-      if (!sampleRateEl || !timeModeEl) return;
-      const isContinuous = timeModeEl.value === 'continuous';
-      let needReselect = false;
-      Array.from(sampleRateEl.options).forEach(opt => {
-        const tooFast =
-            isContinuous && parseInt(opt.value) < CONTINUOUS_MIN_PERIOD;
-        opt.disabled = tooFast;
-        opt.hidden = tooFast;
-        if (tooFast && opt.selected) needReselect = true;
-      });
-      if (needReselect) {
-        sampleRateEl.value = String(CONTINUOUS_MIN_PERIOD);
-        updateTimeScale();
-      }
-    };
-    applySampleRateConstraints();
-
-    if (timeModeEl) {
-      timeModeEl.addEventListener('change', () => {
-        applySampleRateConstraints();
-        this.chartManager.setMode(timeModeEl.value);
-      });
-    }
+    // 수집 방식(Continuous / Trigger): 수집 카드 머리의 전환 버튼
+    document.querySelectorAll('#chartAcqCard .chart-acq-mode button')
+        .forEach(btn => {
+          btn.addEventListener(
+              'click', () => this.setChartAcqMode(btn.dataset.mode));
+        });
+    this._renderChartAcqMode();
+    this._applyChartSampleRateConstraints();
 
     // Y-Axis: Auto 체크박스 + Min/Max 입력 → fixedYRange
     for (let i = 0; i < 4; i++) {
@@ -17070,6 +17016,65 @@ class ModbusDashboard {
   }
 
   /**
+   * 수집 방식(Continuous / Trigger)을 바꿈. 바꾸면 차트 데이터가 지워지므로
+   * 데이터가 있으면 먼저 확인을 받음. 수집 중에는 버튼이 잠겨 있어 오지 않음
+   * @param {'continuous'|'trigger'} mode
+   */
+  async setChartAcqMode(mode) {
+    if (!this.chartManager || this.chartManager.mode === mode) return;
+    if (this.chartRunning || this.triggerRunning) return;
+    if (this.chartManager.hasData()) {
+      const ok = await this.showConfirm(
+          '수집 방식을 바꾸면 차트에 있는 파형이 지워집니다. 바꿀까요?',
+          '수집 방식 변경');
+      if (!ok) return;
+    }
+    this.chartManager.setMode(mode);
+    this._renderChartAcqMode();
+    this._applyChartSampleRateConstraints();
+  }
+
+  /** 수집 카드의 전환 버튼과 보이는 행을 ChartManager.mode에 맞춤 */
+  _renderChartAcqMode() {
+    const card = document.getElementById('chartAcqCard');
+    if (!card || !this.chartManager) return;
+    const mode = this.chartManager.mode;
+    card.dataset.mode = mode;
+    card.querySelectorAll('.chart-acq-mode button').forEach(btn => {
+      const on = btn.dataset.mode === mode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  /**
+   * Continuous 모드는 샘플링 20 ms(320틱) 이상만 허용하고, Trigger 모드는
+   * 0.125 ms부터 모두 허용. 고른 값이 막히면 20 ms로 바꾸고 시간 폭을 다시 계산
+   */
+  _applyChartSampleRateConstraints() {
+    const sampleRateEl = document.getElementById('chartSampleRate');
+    if (!sampleRateEl || !this.chartManager) return;
+    const isContinuous = this.chartManager.mode === 'continuous';
+    let needReselect = false;
+    Array.from(sampleRateEl.options).forEach(opt => {
+      const tooFast =
+          isContinuous && parseInt(opt.value) < CHART_CONTINUOUS_MIN_PERIOD;
+      opt.disabled = tooFast;
+      opt.hidden = tooFast;
+      if (tooFast && opt.selected) needReselect = true;
+    });
+    if (needReselect) {
+      sampleRateEl.value = String(CHART_CONTINUOUS_MIN_PERIOD);
+      sampleRateEl.dispatchEvent(new Event('change'));
+    }
+  }
+
+  /** 샘플링 주기(틱 수)를 "20 ms", "0.125 ms"처럼 표시 */
+  _formatChartPeriod(ticks) {
+    return `${+(ticks * CHART_TICK_MS).toFixed(3)} ms`;
+  }
+
+  /**
    * 수집 중에는 수집 설정(대상, Mode, 샘플링, ID, 채널, 트리거 설정)을 잠금.
    * 수집은 시작 때 읽은 설정으로 돌기 때문에 중간에 바꾸면 정지 경로가 어긋나거나
    * (Mode) 채널 이름과 데이터가 어긋남(채널)
@@ -17077,7 +17082,8 @@ class ModbusDashboard {
    */
   _setChartCaptureLocked(locked) {
     const ids = [
-      'chartTarget', 'chartTimeBaseMode', 'chartSampleRate', 'chartSlaveId',
+      'chartTarget', 'chartAcqModeContinuous', 'chartAcqModeTrigger',
+      'chartSampleRate', 'chartSlaveId',
       'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger', 'chartCh4Trigger',
       'triggerSourcePicker', 'triggerEdge', 'triggerLevel', 'triggerPosition',
       'triggerNumData'

@@ -2783,6 +2783,7 @@
                                     <span>Wheel: Zoom Y</span>
                                     <span>Drag: Pan</span>
                                     <span>Right-click: Marker</span>
+                                    <span class="chart-help-chip" title="차트 위에 마우스를 올리면 오른쪽 위에 그 시각의 채널 값이 표시됩니다. 차트를 우클릭하면 마커가 생기고, 마커 두 개의 시각과 시간 차(Δ)가 차트 아래쪽에 표시됩니다. 세 번째 우클릭은 마커를 지우고 새로 시작합니다.">? 커서·마커 도움말</span>
                                 </div>
                                 <span class="chart-markers-overlay" id="markersInfo"></span>
                             </div>
@@ -2844,274 +2845,197 @@
                             <div class="chart-panel-body">
                             <div class="chart-panel-body-inner">
 
-                            <!-- 탭 내비게이션 -->
-                            <div class="chart-tab-nav">
-                                <button class="chart-tab-btn active" data-tab="yaxis">Channels</button>
-                                <button class="chart-tab-btn" data-tab="trigger">Trigger</button>
-                                <button class="chart-tab-btn" data-tab="cursor">Cursor Measurement</button>
-                                <button class="chart-tab-btn chart-unwired" data-tab="freq">Freq.Response Function</button>
-                            </div>
+                            <!-- 패널 내용: 왼쪽 채널 목록, 오른쪽 수집 카드(Continuous, Trigger 설정) -->
+                            <div class="chart-panel-content">
 
-                            <!-- 탭 콘텐츠 -->
-                            <div class="chart-tab-content">
+                                <div class="chart-ch-timebase-layout">
 
-                                <!-- Channels + Time Base 통합 탭 -->
-                                <div class="chart-tab-pane active" id="chartTabYAxis">
-                                    <div class="chart-ch-timebase-layout">
-
-                                        <!-- 왼쪽: 채널 설정 -->
-                                        <fieldset class="chart-fieldset chart-fieldset-channels">
-                                            <legend>Channels</legend>
-                                            <div class="chart-ch-rows">
-                                                <!-- CH1 -->
-                                                <div class="chart-ch-row" data-channel="0">
-                                                    <span class="ch-color-swatch" id="chartCh1Enable" data-enabled="true" style="background:#3498db"></span>
-                                                    <button class="param-picker-trigger" id="chartCh1Trigger" type="button">
-                                                        <span class="param-picker-trigger-label">채널 선택...</span>
-                                                        <span class="param-picker-trigger-arrow">▾</span>
-                                                    </button>
-                                                    <label class="ch-auto-label"><input type="checkbox" id="chartCh1Auto" class="ch-auto-cb" checked> Auto</label>
-                                                    <input type="number" class="ch-range-input" id="chartCh1Min" value="-100" disabled>
-                                                    <span class="ch-range-sep">-</span>
-                                                    <input type="number" class="ch-range-input" id="chartCh1Max" value="100" disabled>
-                                                    <div class="channel-scale-offset" style="display:none">
-                                                        <span class="scale-offset-label">×</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh1Scale" value="1" step="0.1">
-                                                        <span class="scale-offset-label">+</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh1Offset" value="0" step="1">
-                                                    </div>
-                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
-                                                    <span class="channel-current-value" id="chartCh1Value">--</span>
-                                                    <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh1ViewMax">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh1ViewMin">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh1ViewAvg">--</span></span>
-                                                    </span>
+                                    <!-- 왼쪽: 채널 설정 -->
+                                    <fieldset class="chart-fieldset chart-fieldset-channels">
+                                        <legend>Channels</legend>
+                                        <div class="chart-ch-rows">
+                                            <!-- CH1 -->
+                                            <div class="chart-ch-row" data-channel="0">
+                                                <span class="ch-color-swatch" id="chartCh1Enable" data-enabled="true" style="background:#3498db"></span>
+                                                <button class="param-picker-trigger" id="chartCh1Trigger" type="button">
+                                                    <span class="param-picker-trigger-label">채널 선택...</span>
+                                                    <span class="param-picker-trigger-arrow">▾</span>
+                                                </button>
+                                                <label class="ch-auto-label"><input type="checkbox" id="chartCh1Auto" class="ch-auto-cb" checked> Auto</label>
+                                                <input type="number" class="ch-range-input" id="chartCh1Min" value="-100" disabled>
+                                                <span class="ch-range-sep">-</span>
+                                                <input type="number" class="ch-range-input" id="chartCh1Max" value="100" disabled>
+                                                <div class="channel-scale-offset" style="display:none">
+                                                    <span class="scale-offset-label">×</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh1Scale" value="1" step="0.1">
+                                                    <span class="scale-offset-label">+</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh1Offset" value="0" step="1">
                                                 </div>
-                                                <!-- CH2 -->
-                                                <div class="chart-ch-row" data-channel="1">
-                                                    <span class="ch-color-swatch" id="chartCh2Enable" data-enabled="true" style="background:#e74c3c"></span>
-                                                    <button class="param-picker-trigger" id="chartCh2Trigger" type="button">
-                                                        <span class="param-picker-trigger-label">채널 선택...</span>
-                                                        <span class="param-picker-trigger-arrow">▾</span>
-                                                    </button>
-                                                    <label class="ch-auto-label"><input type="checkbox" id="chartCh2Auto" class="ch-auto-cb" checked> Auto</label>
-                                                    <input type="number" class="ch-range-input" id="chartCh2Min" value="-100" disabled>
-                                                    <span class="ch-range-sep">-</span>
-                                                    <input type="number" class="ch-range-input" id="chartCh2Max" value="100" disabled>
-                                                    <div class="channel-scale-offset" style="display:none">
-                                                        <span class="scale-offset-label">×</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh2Scale" value="1" step="0.1">
-                                                        <span class="scale-offset-label">+</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh2Offset" value="0" step="1">
-                                                    </div>
-                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
-                                                    <span class="channel-current-value" id="chartCh2Value">--</span>
-                                                    <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh2ViewMax">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh2ViewMin">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh2ViewAvg">--</span></span>
-                                                    </span>
-                                                </div>
-                                                <!-- CH3 -->
-                                                <div class="chart-ch-row" data-channel="2">
-                                                    <span class="ch-color-swatch" id="chartCh3Enable" data-enabled="false" style="background:#2ecc71"></span>
-                                                    <button class="param-picker-trigger" id="chartCh3Trigger" type="button">
-                                                        <span class="param-picker-trigger-label">채널 선택...</span>
-                                                        <span class="param-picker-trigger-arrow">▾</span>
-                                                    </button>
-                                                    <label class="ch-auto-label"><input type="checkbox" id="chartCh3Auto" class="ch-auto-cb" checked> Auto</label>
-                                                    <input type="number" class="ch-range-input" id="chartCh3Min" value="-100" disabled>
-                                                    <span class="ch-range-sep">-</span>
-                                                    <input type="number" class="ch-range-input" id="chartCh3Max" value="100" disabled>
-                                                    <div class="channel-scale-offset" style="display:none">
-                                                        <span class="scale-offset-label">×</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh3Scale" value="1" step="0.1">
-                                                        <span class="scale-offset-label">+</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh3Offset" value="0" step="1">
-                                                    </div>
-                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
-                                                    <span class="channel-current-value" id="chartCh3Value">--</span>
-                                                    <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh3ViewMax">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh3ViewMin">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh3ViewAvg">--</span></span>
-                                                    </span>
-                                                </div>
-                                                <!-- CH4 -->
-                                                <div class="chart-ch-row" data-channel="3">
-                                                    <span class="ch-color-swatch" id="chartCh4Enable" data-enabled="false" style="background:#f39c12"></span>
-                                                    <button class="param-picker-trigger" id="chartCh4Trigger" type="button">
-                                                        <span class="param-picker-trigger-label">채널 선택...</span>
-                                                        <span class="param-picker-trigger-arrow">▾</span>
-                                                    </button>
-                                                    <label class="ch-auto-label"><input type="checkbox" id="chartCh4Auto" class="ch-auto-cb" checked> Auto</label>
-                                                    <input type="number" class="ch-range-input" id="chartCh4Min" value="-100" disabled>
-                                                    <span class="ch-range-sep">-</span>
-                                                    <input type="number" class="ch-range-input" id="chartCh4Max" value="100" disabled>
-                                                    <div class="channel-scale-offset" style="display:none">
-                                                        <span class="scale-offset-label">×</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh4Scale" value="1" step="0.1">
-                                                        <span class="scale-offset-label">+</span>
-                                                        <input type="number" class="scale-offset-input" id="chartCh4Offset" value="0" step="1">
-                                                    </div>
-                                                    <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
-                                                    <span class="channel-current-value" id="chartCh4Value">--</span>
-                                                    <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh4ViewMax">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh4ViewMin">--</span></span>
-                                                        <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh4ViewAvg">--</span></span>
-                                                    </span>
-                                                </div>
+                                                <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
+                                                <span class="channel-current-value" id="chartCh1Value">--</span>
+                                                <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh1ViewMax">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh1ViewMin">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh1ViewAvg">--</span></span>
+                                                </span>
                                             </div>
-                                        </fieldset>
-
-                                        <div class="chart-panel-divider"></div>
-
-                                        <!-- 오른쪽: Time Base 설정 -->
-                                        <fieldset class="chart-fieldset chart-fieldset-timebase">
-                                            <legend>Time Base</legend>
-                                            <table class="chart-settings-tbl">
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Mode</td>
-                                                    <td>
-                                                        <select id="chartTimeBaseMode">
-                                                            <option value="continuous">Continuous</option>
-                                                            <option value="trigger">Trigger</option>
-                                                        </select>
-                                                    </td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Sampling Time</td>
-                                                    <td>
-                                                        <select id="chartSampleRate">
-                                                            <!-- value = Period 틱 수 (1틱 = 62.5 μs, app.js CHART_TICK_MS) -->
-                                                            <option value="2">0.125 ms</option>
-                                                            <option value="4">0.250 ms</option>
-                                                            <option value="8">0.500 ms</option>
-                                                            <option value="16">1.000 ms</option>
-                                                            <option value="32">2.000 ms</option>
-                                                            <option value="80">5.000 ms</option>
-                                                            <option value="160">10.000 ms</option>
-                                                            <option value="320" selected>20.000 ms</option>
-                                                            <option value="1600">100.000 ms</option>
-                                                            <option value="3200">200.000 ms</option>
-                                                            <option value="8000">500.000 ms</option>
-                                                            <option value="16000">1000.000 ms</option>
-                                                        </select>
-                                                    </td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Time span</td>
-                                                    <td>
-                                                        <span class="chart-timespan-eq">=</span>
-                                                        <input type="number" id="chartTimeSpanMult" value="250" min="10" max="10000" step="1" class="chart-timespan-input">
-                                                        <button class="chart-timespan-btn" id="chartTimeSpanDec">&lt;</button>
-                                                        <button class="chart-timespan-btn" id="chartTimeSpanInc">&gt;</button>
-                                                        <span>× Sampling</span>
-                                                    </td>
-                                                </tr>
-                                                <tr>
-                                                    <td></td>
-                                                    <td>= <span id="chartTimeSpanSeconds">5.000</span> s</td>
-                                                </tr>
-                                            </table>
-                                        </fieldset>
-
-                                    </div>
-                                </div>
-
-                                <!-- Trigger 탭 -->
-                                <div class="chart-tab-pane" id="chartTabTrigger">
-                                    <fieldset class="chart-fieldset">
-                                        <legend>Trigger</legend>
-                                        <div class="chart-trigger-layout">
-                                            <table class="chart-settings-tbl">
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Source</td>
-                                                    <td>
-                                                        <button class="param-picker-trigger trigger-picker-btn" id="triggerSourcePicker" type="button">
-                                                            <span class="param-picker-trigger-label">채널 선택...</span>
-                                                            <span class="param-picker-trigger-arrow">▾</span>
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Edge</td>
-                                                    <td>
-                                                        <select id="triggerEdge">
-                                                            <option value="falling">Negative</option>
-                                                            <option value="rising">Positive</option>
-                                                        </select>
-                                                    </td>
-                                                </tr>
-                                                <tr class="chart-unwired">
-                                                    <td class="chart-settings-lbl">Mode</td>
-                                                    <td class="trigger-mode-cell">
-                                                        <label><input type="radio" name="triggerMode" value="single"> Single</label>
-                                                        <label><input type="radio" name="triggerMode" value="normal" checked> Normal</label>
-                                                        <label class="trigger-fft-label"><input type="checkbox" id="triggerShowFFT"> Show charts by FFT</label>
-                                                    </td>
-                                                </tr>
-                                            </table>
-                                            <table class="chart-settings-tbl">
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Level</td>
-                                                    <td><input type="number" id="triggerLevel" value="1000" class="chart-num-input"></td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Position (1~99)</td>
-                                                    <td><input type="number" id="triggerPosition" value="50" min="1" max="99" class="chart-num-input"></td>
-                                                </tr>
-                                                <tr class="chart-unwired">
-                                                    <td class="chart-settings-lbl">Low freq. limit</td>
-                                                    <td><input type="number" id="triggerLowFreqLimit" value="0" class="chart-num-input"></td>
-                                                </tr>
-                                                <tr>
-                                                    <td class="chart-settings-lbl">Samples</td>
-                                                    <td><input type="number" id="triggerNumData" value="512" min="256" max="1024" step="256" class="chart-num-input"></td>
-                                                </tr>
-                                            </table>
-                                            <div class="chart-trigger-right">
-                                                <table class="chart-triggered-table chart-unwired">
-                                                    <colgroup><col style="width:40px"><col></colgroup>
-                                                    <thead><tr><th>No.</th><th>Triggered Date</th></tr></thead>
-                                                    <tbody id="triggerDateList"></tbody>
-                                                </table>
-                                                <label class="chart-compare-label chart-unwired">
-                                                    <input type="checkbox" id="chartCompareChart"> Compare Chart
-                                                </label>
-                                                <div class="trigger-status-pill" style="margin-top:4px">
-                                                    <span class="trigger-status-value" id="triggerStatus">Waiting</span>
+                                            <!-- CH2 -->
+                                            <div class="chart-ch-row" data-channel="1">
+                                                <span class="ch-color-swatch" id="chartCh2Enable" data-enabled="true" style="background:#e74c3c"></span>
+                                                <button class="param-picker-trigger" id="chartCh2Trigger" type="button">
+                                                    <span class="param-picker-trigger-label">채널 선택...</span>
+                                                    <span class="param-picker-trigger-arrow">▾</span>
+                                                </button>
+                                                <label class="ch-auto-label"><input type="checkbox" id="chartCh2Auto" class="ch-auto-cb" checked> Auto</label>
+                                                <input type="number" class="ch-range-input" id="chartCh2Min" value="-100" disabled>
+                                                <span class="ch-range-sep">-</span>
+                                                <input type="number" class="ch-range-input" id="chartCh2Max" value="100" disabled>
+                                                <div class="channel-scale-offset" style="display:none">
+                                                    <span class="scale-offset-label">×</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh2Scale" value="1" step="0.1">
+                                                    <span class="scale-offset-label">+</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh2Offset" value="0" step="1">
                                                 </div>
+                                                <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
+                                                <span class="channel-current-value" id="chartCh2Value">--</span>
+                                                <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh2ViewMax">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh2ViewMin">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh2ViewAvg">--</span></span>
+                                                </span>
+                                            </div>
+                                            <!-- CH3 -->
+                                            <div class="chart-ch-row" data-channel="2">
+                                                <span class="ch-color-swatch" id="chartCh3Enable" data-enabled="false" style="background:#2ecc71"></span>
+                                                <button class="param-picker-trigger" id="chartCh3Trigger" type="button">
+                                                    <span class="param-picker-trigger-label">채널 선택...</span>
+                                                    <span class="param-picker-trigger-arrow">▾</span>
+                                                </button>
+                                                <label class="ch-auto-label"><input type="checkbox" id="chartCh3Auto" class="ch-auto-cb" checked> Auto</label>
+                                                <input type="number" class="ch-range-input" id="chartCh3Min" value="-100" disabled>
+                                                <span class="ch-range-sep">-</span>
+                                                <input type="number" class="ch-range-input" id="chartCh3Max" value="100" disabled>
+                                                <div class="channel-scale-offset" style="display:none">
+                                                    <span class="scale-offset-label">×</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh3Scale" value="1" step="0.1">
+                                                    <span class="scale-offset-label">+</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh3Offset" value="0" step="1">
+                                                </div>
+                                                <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
+                                                <span class="channel-current-value" id="chartCh3Value">--</span>
+                                                <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh3ViewMax">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh3ViewMin">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh3ViewAvg">--</span></span>
+                                                </span>
+                                            </div>
+                                            <!-- CH4 -->
+                                            <div class="chart-ch-row" data-channel="3">
+                                                <span class="ch-color-swatch" id="chartCh4Enable" data-enabled="false" style="background:#f39c12"></span>
+                                                <button class="param-picker-trigger" id="chartCh4Trigger" type="button">
+                                                    <span class="param-picker-trigger-label">채널 선택...</span>
+                                                    <span class="param-picker-trigger-arrow">▾</span>
+                                                </button>
+                                                <label class="ch-auto-label"><input type="checkbox" id="chartCh4Auto" class="ch-auto-cb" checked> Auto</label>
+                                                <input type="number" class="ch-range-input" id="chartCh4Min" value="-100" disabled>
+                                                <span class="ch-range-sep">-</span>
+                                                <input type="number" class="ch-range-input" id="chartCh4Max" value="100" disabled>
+                                                <div class="channel-scale-offset" style="display:none">
+                                                    <span class="scale-offset-label">×</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh4Scale" value="1" step="0.1">
+                                                    <span class="scale-offset-label">+</span>
+                                                    <input type="number" class="scale-offset-input" id="chartCh4Offset" value="0" step="1">
+                                                </div>
+                                                <select class="ch-type-select chart-unwired"><option>Line Chart</option></select>
+                                                <span class="channel-current-value" id="chartCh4Value">--</span>
+                                                <span class="ch-view-stats" title="현재 화면에 보이는 구간의 최대 / 최소 / 평균">
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Max</span><span class="ch-view-stat-val" id="chartCh4ViewMax">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Min</span><span class="ch-view-stat-val" id="chartCh4ViewMin">--</span></span>
+                                                    <span class="ch-view-stat"><span class="ch-view-stat-lbl">Avg</span><span class="ch-view-stat-val" id="chartCh4ViewAvg">--</span></span>
+                                                </span>
                                             </div>
                                         </div>
                                     </fieldset>
-                                </div>
 
-                                <!-- Cursor Measurement 탭 -->
-                                <div class="chart-tab-pane" id="chartTabCursor">
-                                    <fieldset class="chart-fieldset">
-                                        <legend>Cursor Measurement</legend>
-                                        <span class="chart-tab-hint">차트 위에 마우스를 올리면 오른쪽 위에 그 시각의 채널 값이 표시됩니다. 차트를 우클릭하면 마커가 생기고, 마커 두 개의 시각과 시간 차(Δ)가 차트 아래쪽에 표시됩니다. 세 번째 우클릭은 마커를 지우고 새로 시작합니다.</span>
+                                    <div class="chart-panel-divider"></div>
+
+                                    <!-- 오른쪽: 수집 카드. 머리의 버튼으로 Continuous와 Trigger를 바꾸고, 고른 방식의 설정만 보임 -->
+                                    <fieldset class="chart-fieldset chart-fieldset-timebase chart-acq" id="chartAcqCard" data-mode="continuous">
+                                        <div class="chart-acq-head">
+                                            <span class="chart-acq-title">수집</span>
+                                            <div class="chart-seg chart-acq-mode" role="group" aria-label="수집 방식">
+                                                <button type="button" id="chartAcqModeContinuous" data-mode="continuous" class="on" aria-pressed="true">Continuous</button>
+                                                <button type="button" id="chartAcqModeTrigger" data-mode="trigger" aria-pressed="false">Trigger</button>
+                                            </div>
+                                        </div>
+                                        <div class="chart-acq-row">
+                                            <span class="chart-acq-lbl">Sampling</span>
+                                            <div class="chart-acq-val">
+                                                <select id="chartSampleRate">
+                                                    <!-- value = Period 틱 수 (1틱 = 62.5 μs, app.js CHART_TICK_MS) -->
+                                                    <option value="2">0.125 ms</option>
+                                                    <option value="4">0.250 ms</option>
+                                                    <option value="8">0.500 ms</option>
+                                                    <option value="16">1.000 ms</option>
+                                                    <option value="32">2.000 ms</option>
+                                                    <option value="80">5.000 ms</option>
+                                                    <option value="160">10.000 ms</option>
+                                                    <option value="320" selected>20.000 ms</option>
+                                                    <option value="1600">100.000 ms</option>
+                                                    <option value="3200">200.000 ms</option>
+                                                    <option value="8000">500.000 ms</option>
+                                                    <option value="16000">1000.000 ms</option>
+                                                </select>
+                                                <span class="chart-acq-calc acq-cont-only">(20 ms 이상)</span>
+                                            </div>
+                                        </div>
+                                        <div class="chart-acq-row acq-cont-only">
+                                            <span class="chart-acq-lbl">Span</span>
+                                            <div class="chart-acq-val">
+                                                <input type="number" id="chartTimeSpanMult" value="250" min="10" max="10000" step="1" class="chart-timespan-input">
+                                                <button class="chart-timespan-btn" id="chartTimeSpanDec">&lt;</button>
+                                                <button class="chart-timespan-btn" id="chartTimeSpanInc">&gt;</button>
+                                                <span class="chart-acq-calc">× <span id="chartTimeSpanPeriod">20 ms</span> = <b><span id="chartTimeSpanSeconds">5.000</span> s</b></span>
+                                            </div>
+                                        </div>
+                                        <div class="chart-acq-row acq-trig-only">
+                                            <span class="chart-acq-lbl">Samples</span>
+                                            <div class="chart-acq-val"><input type="number" id="triggerNumData" value="512" min="256" max="1024" step="256" class="chart-acq-num"></div>
+                                        </div>
+                                        <div class="chart-acq-row acq-trig-only">
+                                            <span class="chart-acq-lbl">Source</span>
+                                            <div class="chart-acq-val">
+                                                <button class="param-picker-trigger trigger-picker-btn" id="triggerSourcePicker" type="button">
+                                                    <span class="param-picker-trigger-label">채널 선택...</span>
+                                                    <span class="param-picker-trigger-arrow">▾</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="chart-acq-row acq-trig-only">
+                                            <span class="chart-acq-lbl">Edge</span>
+                                            <div class="chart-acq-val">
+                                                <select id="triggerEdge">
+                                                    <option value="falling">Negative</option>
+                                                    <option value="rising">Positive</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="chart-acq-row acq-trig-only">
+                                            <span class="chart-acq-lbl">Level</span>
+                                            <div class="chart-acq-val"><input type="number" id="triggerLevel" value="1000" class="chart-acq-num"></div>
+                                        </div>
+                                        <div class="chart-acq-row acq-trig-only">
+                                            <span class="chart-acq-lbl">Position</span>
+                                            <div class="chart-acq-val"><input type="number" id="triggerPosition" value="50" min="1" max="99" class="chart-acq-num"><span class="chart-acq-calc">% (1~99)</span></div>
+                                        </div>
                                     </fieldset>
+
                                 </div>
 
-                                <!-- Freq.Response Function 탭 -->
-                                <div class="chart-tab-pane chart-unwired" id="chartTabFreq">
-                                    <fieldset class="chart-fieldset">
-                                        <legend>Freq.Response Function</legend>
-                                        <span class="chart-tab-hint">준비 중입니다.</span>
-                                    </fieldset>
-                                </div>
-
-                            </div><!-- end chart-tab-content -->
+                            </div><!-- end chart-panel-content -->
 
                             </div><!-- end chart-panel-body-inner -->
                             </div><!-- end chart-panel-body -->
-
-                            <!-- 기존 JS 호환용 숨김 요소 -->
-                            <div id="chartTriggerPanel" style="display:none"></div>
 
                         </div><!-- end chart-bottom-panel -->
 
