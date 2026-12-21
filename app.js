@@ -44,6 +44,94 @@ const CHART_TARGETS = {
 const CHART_VIEW_STATS_INTERVAL_MS = 200;
 
 /**
+ * PFC 페이지(개발자 모드) — Main 오브젝트로 본 PFC 상태와 지령.
+ * 값의 단위는 PFC 맵 단위(Common/ecfan_memory_map.h): 전압 0.1 V, 주파수 0.01 Hz,
+ * 전류 0.01 A, duty 0.1 %.
+ */
+const PFC_STATE_NAMES = {0: 'INIT', 1: 'STOP', 2: 'FAULT', 3: 'WAIT', 4: 'RUN', 5: 'BURST'};
+const PFC_STATE_TONES = {0: 'dim', 1: '', 2: 'bad', 3: 'warn', 4: 'ok', 5: 'warn'};
+const PFC_LINK_NAMES = {0: ['응답 없음', 'bad'], 1: ['연결', 'ok'], 2: ['맵 버전 불일치', 'warn']};
+const PFC_RUN_COMMAND_NAMES = {0: '자동', 1: '운전', 2: '정지', 3: '버스트'};
+
+// 감시 주기마다 읽는 상태 오브젝트 (Main 0x2714 ~ 0x2721)
+const PFC_STATUS_OBJECTS = [
+  {key: 'state', index: 0x2714},
+  {key: 'protectLow', index: 0x2716},
+  {key: 'protectHigh', index: 0x2717},
+  {key: 'warning', index: 0x2718},
+  {key: 'vdc', index: 0x271A},
+  {key: 'vdcP', index: 0x271B},
+  {key: 'vdcN', index: 0x271C},
+  {key: 'vdcRef', index: 0x271D},
+  {key: 'gridPeak', index: 0x271E},
+  {key: 'gridFreq', index: 0x271F},
+  {key: 'currentD', index: 0x2720, signed: true},
+  {key: 'currentQ', index: 0x2721, signed: true},
+];
+
+// 지령과 링크 정보 (진입, 쓰기 뒤, 10 주기마다 읽음)
+const PFC_COMMAND_OBJECTS = [
+  {key: 'mapResponses', index: 0x2711},
+  {key: 'frameErrors', index: 0x2712},
+  {key: 'timeouts', index: 0x2713},
+  {key: 'mapVersion', index: 0x2722},
+  {key: 'runCommand', index: 0x2723},
+  {key: 'resetCount', index: 0x2724},
+  {key: 'refCommand', index: 0x2725},
+  {key: 'dutyCommand', index: 0x2726},
+  {key: 'refMin', index: 0x2727},
+  {key: 'refMax', index: 0x2728},
+];
+
+// PFC 펌웨어 Flag_Protect_t (monitor.h) 비트 순서
+const PFC_PROTECT_BITS = [
+  {key: 'dclink_overvoltage1', label: 'DC-link 과전압 1'},
+  {key: 'dclink_overvoltage_p1', label: 'DC-link P 과전압 1'},
+  {key: 'dclink_overvoltage_n1', label: 'DC-link N 과전압 1'},
+  {key: 'dclink_overvoltage2', label: 'DC-link 과전압 2'},
+  {key: 'dclink_overvoltage_p2', label: 'DC-link P 과전압 2'},
+  {key: 'dclink_overvoltage_n2', label: 'DC-link N 과전압 2'},
+  {key: 'dclink_undervoltage1', label: 'DC-link 저전압 1'},
+  {key: 'dclink_undervoltage2', label: 'DC-link 저전압 2'},
+  {key: 'dclink_unbalance1', label: 'DC-link 불평형 1'},
+  {key: 'dclink_unbalance2', label: 'DC-link 불평형 2'},
+  {key: 'grid_overvoltage1', label: '계통 과전압 1'},
+  {key: 'grid_overvoltage2', label: '계통 과전압 2'},
+  {key: 'grid_undervoltage', label: '계통 저전압'},
+  {key: 'overcurrent_u', label: 'U상 과전류'},
+  {key: 'overcurrent_v', label: 'V상 과전류'},
+  {key: 'overcurrent_w', label: 'W상 과전류'},
+  {key: 'overcurrent_fault', label: '과전류 고장'},
+  {key: 'pll_unlocked', label: 'PLL 동기 실패'},
+  {key: 'dclink_error_excessive', label: 'DC-link 오차 과대'},
+  {key: 'd_current_error_excessive', label: 'd축 전류 오차 과대'},
+  {key: 'q_current_error_excessive', label: 'q축 전류 오차 과대'},
+];
+
+// PFC 펌웨어 Flag_Warning_t (monitor.h) 비트 순서
+const PFC_WARNING_BITS = [
+  {key: 'dclink_overvoltage', label: 'DC-link 과전압'},
+  {key: 'dclink_overvoltage_p', label: 'DC-link P 과전압'},
+  {key: 'dclink_overvoltage_n', label: 'DC-link N 과전압'},
+  {key: 'dclink_undervoltage', label: 'DC-link 저전압'},
+  {key: 'dclink_unbalance', label: 'DC-link 불평형'},
+  {key: 'grid_overvoltage', label: '계통 과전압'},
+  {key: 'grid_undervoltage', label: '계통 저전압'},
+  {key: 'overcurrent_u', label: 'U상 과전류'},
+  {key: 'overcurrent_v', label: 'V상 과전류'},
+  {key: 'overcurrent_w', label: 'W상 과전류'},
+];
+
+// 추이 차트 채널 (V). key 는 pfcView 항목
+const PFC_TREND_CHANNELS = [
+  {key: 'vdc', name: 'DC-link', color: '#0d6efd'},
+  {key: 'vdcRef', name: 'DC-link 기준', color: '#868e96'},
+  {key: 'vdcP', name: 'DC-link P', color: '#20c997'},
+  {key: 'vdcN', name: 'DC-link N', color: '#fd7e14'},
+  {key: 'gridPeak', name: '계통 피크', color: '#6f42c1'},
+];
+
+/**
  * ChartManager - Real-time 4-channel data visualization
  * Pure Canvas API implementation with zoom, pan, and cursor support
  */
@@ -2365,6 +2453,14 @@ class ModbusDashboard {
     this.temp2702Polling = false;
     this.temp2702Stats = {cycles: 0, errors: 0};
 
+    // PFC 페이지 감시 상태
+    this.pfcPollingRunning = false;
+    this.pfcPollGeneration = 0;  // 시작할 때마다 증가: 정지 직후 다시 시작해도 이전 루프는 끝난다
+    this.pfcPollStats = {cycles: 0, errors: 0};
+    this.pfcCommandsStale = true;
+    this.pfcTrendChart = null;
+    this._resetPfcView();
+
     // Device Setup auto-apply debounce timers
     this.applyDebounceTimers = {};
 
@@ -2516,6 +2612,9 @@ class ModbusDashboard {
       t2703Clear.addEventListener('click', () => this._writeTemp2703(1));
     if (t2703Read)
       t2703Read.addEventListener('click', () => this._writeTemp2703(2));
+
+    // PFC 페이지 버튼
+    this._initPfcPage();
 
     // Real-time value conversion for Modbus input fields
     const modbusInputs = [
@@ -2950,6 +3049,12 @@ class ModbusDashboard {
           temp2702MenuItem.style.display = 'none';
         }
 
+        // Hide PFC menu (dev-only)
+        const pfcMenuItem = document.getElementById('pfcMenuItem');
+        if (pfcMenuItem) {
+          pfcMenuItem.style.display = 'none';
+        }
+
         // Hide manufacture tab in Device page
         const deviceManufactureTab =
             document.querySelector('.device-setup-tab[data-tab="manufacture"]');
@@ -2967,7 +3072,7 @@ class ModbusDashboard {
         this.showToast('🔧 개발자 모드가 비활성화되었습니다', 'error');
         // Switch to dashboard if currently on a dev-only page
         if (this.currentPage === 'manufacture' ||
-            this.currentPage === 'temp2702') {
+            this.currentPage === 'temp2702' || this.currentPage === 'pfc') {
           this.switchPage('dashboard');
           this._setMenuActive('dashboard');
         }
@@ -3031,6 +3136,11 @@ class ModbusDashboard {
       temp2702MenuItem.style.display = 'flex';
     }
 
+    const pfcMenuItem = document.getElementById('pfcMenuItem');
+    if (pfcMenuItem) {
+      pfcMenuItem.style.display = 'flex';
+    }
+
     // Also show manufacture tab in Device page
     const deviceManufactureTab =
         document.querySelector('.device-setup-tab[data-tab="manufacture"]');
@@ -3091,6 +3201,11 @@ class ModbusDashboard {
       this.stopTemp2702Polling();
     }
 
+    // PFC 페이지 감시도 페이지 전환 시 중지
+    if (pageName !== 'pfc') {
+      this.stopPfcPolling();
+    }
+
     // Start/stop polling based on page
     if (pageName === 'dashboard') {
       // Start polling when on Dashboard
@@ -3116,6 +3231,11 @@ class ModbusDashboard {
     // Temp 0x2702 탭: 진입 시 슬레이브 드롭다운/테이블 렌더
     if (pageName === 'temp2702') {
       this._renderTemp2702Tab();
+    }
+
+    // PFC 페이지: 진입 시 슬레이브 드롭다운, 차트, 표시 갱신
+    if (pageName === 'pfc') {
+      this._renderPfcPage();
     }
 
     // Resize chart canvas when switching to chart page
@@ -11072,6 +11192,11 @@ class ModbusDashboard {
    * 동시 접근은 _acquireBus 뮤텍스가 직렬화한다.
    */
   get _busOwnerActive() {
+    return !!(this._hasBusOwnerOtherThanPfc() || this.pfcPollingRunning);
+  }
+
+  /** PFC 페이지 감시 루프를 뺀 버스 소유 루프가 활성인지 여부 */
+  _hasBusOwnerOtherThanPfc() {
     return !!(
         this.autoPollingTimer || this._isFc64Active || this.ovPollingRunning ||
         this.offsetAlarmPollingRunning || this.offsetStatus2617PollingRunning);
@@ -20387,6 +20512,502 @@ class ModbusDashboard {
         setInfo(el, '실패', 'bad');
       }
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  //  PFC 페이지 (개발자 모드) — Main 을 거쳐 PFC 상태 감시와 지령
+  //  상태: Main 오브젝트 0x2710 ~ 0x2722 (Main 의 PFC 링크가 읽어 둔 PFC 맵 값)
+  //  지령: 0x2723 운전 지령, 0x2724 고장 리셋, 0x2725 DC-link 기준,
+  //        0x2726 버스트 duty. 범위 0x2727 / 0x2728 은 PFC 가 알려 준 값.
+  //  감시 루프는 버스 소유자다(_busOwnerActive). 다른 소유자가 없으면 직접
+  //  보내고 매 주기 commandQueue 를 소진한다. 버튼의 쓰기는 writeCANopenObject
+  //  로 보내 감시 중에는 큐를 거친다.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  _initPfcPage() {
+    const onClick = (id, handler) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', handler);
+    };
+    onClick('pfcStartBtn', () => this.startPfcPolling());
+    onClick('pfcStopBtn', () => this.stopPfcPolling());
+    onClick('pfcOpenChartBtn', () => this._openPfcChart());
+    onClick('pfcResetBtn', () => this._sendPfcReset());
+    onClick('pfcRefApplyBtn', () => this._applyPfcReference(null));
+    onClick('pfcRefDefaultBtn', () => this._applyPfcReference(0));
+    onClick('pfcDutyApplyBtn', () => this._applyPfcBurstDuty());
+    onClick('pfcClearSeenBtn', () => {
+      this.pfcView.protectSeen = 0;
+      this.pfcView.warningSeen = 0;
+      this._renderPfcFlags();
+    });
+    onClick('pfcTrendClearBtn', () => {
+      if (this.pfcTrendChart) this.pfcTrendChart.clear();
+    });
+    document.querySelectorAll('#pfcRunSegment button').forEach(btn => {
+      btn.addEventListener(
+          'click', () => this._sendPfcRunCommand(Number(btn.dataset.run)));
+    });
+    const sel = document.getElementById('pfcSlaveSelect');
+    if (sel) {
+      sel.addEventListener('change', () => {
+        // 다른 보드의 값이 섞이지 않게 감시를 멈추고 표시를 비운다
+        this.stopPfcPolling();
+        this._resetPfcView();
+        if (this.pfcTrendChart) this.pfcTrendChart.clear();
+        this._renderPfcView();
+      });
+    }
+  }
+
+  _resetPfcView() {
+    this.pfcView = {link: null, protect: null, protectSeen: 0, warningSeen: 0,
+                    fwVersion: null, bootVersion: null};
+    PFC_STATUS_OBJECTS.forEach(o => this.pfcView[o.key] = null);
+    PFC_COMMAND_OBJECTS.forEach(o => this.pfcView[o.key] = null);
+    this.pfcCommandsStale = true;
+  }
+
+  _renderPfcPage() {
+    const sel = document.getElementById('pfcSlaveSelect');
+    if (sel) {
+      const prev = sel.value;
+      const valid = (this.devices || []).filter(d => d && d.slaveId);
+      // 장치 이름은 사용자가 입력한 값이므로 textContent 로 넣는다
+      sel.replaceChildren(new Option('— 선택 —', ''));
+      valid.forEach(d => {
+        sel.appendChild(new Option(
+            `Slave ${d.slaveId}${d.name ? ' (' + d.name + ')' : ''}`, String(d.slaveId)));
+      });
+      if (prev && valid.some(d => String(d.slaveId) === prev)) {
+        sel.value = prev;
+      } else if (valid.length > 0) {
+        sel.value = String(valid[0].slaveId);
+      }
+    }
+
+    const canvas = document.getElementById('pfcTrendCanvas');
+    if (canvas && !this.pfcTrendChart) {
+      this.pfcTrendChart = new MiniChart(
+          canvas, PFC_TREND_CHANNELS.map(ch => ({name: ch.name, color: ch.color})),
+          {maxPoints: 600});
+    }
+    const legend = document.getElementById('pfcTrendLegend');
+    if (legend && legend.children.length === 0) {
+      legend.innerHTML = PFC_TREND_CHANNELS
+                             .map(ch => `<span><span class="pfc-legend-swatch" style="background:${
+                                      ch.color}"></span>${ch.name}</span>`)
+                             .join('');
+    }
+    // 페이지가 보인 뒤에 캔버스 크기를 잡는다
+    requestAnimationFrame(() => {
+      if (this.pfcTrendChart) this.pfcTrendChart.resize();
+    });
+
+    this._renderPfcView();
+    this._updatePfcPollingButtons();
+  }
+
+  _getPfcSlaveId() {
+    const sel = document.getElementById('pfcSlaveSelect');
+    const id = sel ? parseInt(sel.value, 10) : NaN;
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
+
+  _updatePfcPollingButtons() {
+    const startBtn = document.getElementById('pfcStartBtn');
+    const stopBtn = document.getElementById('pfcStopBtn');
+    if (startBtn) startBtn.disabled = this.pfcPollingRunning;
+    if (stopBtn) stopBtn.disabled = !this.pfcPollingRunning;
+    const cycles = document.getElementById('pfcCycles');
+    const errors = document.getElementById('pfcErrors');
+    if (cycles) cycles.textContent = String(this.pfcPollStats.cycles);
+    if (errors) errors.textContent = String(this.pfcPollStats.errors);
+  }
+
+  startPfcPolling() {
+    if (this.pfcPollingRunning) return;
+    if (!this.writer) {
+      this.showToast('장치에 연결한 뒤 시작하세요', 'warning');
+      return;
+    }
+    if (this.firmwareUpdateInProgress) {
+      this.showToast('펌웨어 다운로드 중에는 감시할 수 없습니다', 'warning');
+      return;
+    }
+    if (this._getPfcSlaveId() === null) {
+      this.showToast('Slave 를 선택하세요', 'warning');
+      return;
+    }
+    this.pfcPollingRunning = true;
+    this.pfcPollGeneration++;
+    this.pfcPollStats = {cycles: 0, errors: 0};
+    this.pfcCommandsStale = true;
+    this._updatePfcPollingButtons();
+    this._pfcPollingLoop(this.pfcPollGeneration);
+  }
+
+  stopPfcPolling() {
+    this.pfcPollingRunning = false;
+    this._updatePfcPollingButtons();
+  }
+
+  async _pfcPollingLoop(generation) {
+    const isActive = () => this.pfcPollingRunning && generation === this.pfcPollGeneration;
+    // 큐는 이 루프가 유일한 버스 소유자일 때만 소진한다 (차트 등이 있으면 그쪽이 소진)
+    const drainIfOwner = async () => {
+      if (!this._hasBusOwnerOtherThanPfc() && this.commandQueue.length > 0) {
+        await this._drainCommandQueue();
+      }
+    };
+    try {
+      while (isActive()) {
+        const slaveId = this._getPfcSlaveId();
+        if (!this.writer || this.firmwareUpdateInProgress || slaveId === null) {
+          this.stopPfcPolling();
+          break;
+        }
+        const started = Date.now();
+
+        // 버튼이 큐에 넣은 쓰기를 먼저 보내, 이번 주기에 바뀐 지령을 읽는다
+        await drainIfOwner();
+
+        const ok = await this._readPfcStatus(slaveId, isActive);
+        if (!isActive()) break;
+        this.pfcPollStats.cycles++;
+        if (!ok) this.pfcPollStats.errors++;
+        this._renderPfcView();
+        this._addPfcTrendPoint();
+        this._updatePfcPollingButtons();
+
+        await drainIfOwner();
+
+        const intervalEl = document.getElementById('pfcInterval');
+        const interval = Math.max(100, parseInt(intervalEl ? intervalEl.value : '', 10) || 200);
+        const wait = interval - (Date.now() - started);
+        if (wait > 0 && isActive()) await this.delay(wait);
+      }
+    } finally {
+      // 감시가 끝난 뒤 큐에 남은 쓰기: 다른 소유자가 없으면 여기서 보낸다
+      if (this.writer && !this._busOwnerActive && this.commandQueue.length > 0) {
+        await this._drainCommandQueue();
+      }
+    }
+  }
+
+  // 감시 루프 안에서 읽기: 다른 버스 소유자가 있으면 큐를 거치고, 없으면 직접 보낸다
+  async _readPfcObjectInLoop(slaveId, index, numData = 2) {
+    try {
+      let r;
+      if (this._hasBusOwnerOtherThanPfc()) {
+        r = await this.readCANopenObject(slaveId, index, 0x00, numData);
+      } else {
+        const frame = this.modbus.buildCANopenUpload(slaveId, index, 0x00, 0, numData);
+        r = await this.sendCANopenAndWaitResponse(frame, slaveId);
+      }
+      return (r && !r.error) ? r : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // 감시 루프 밖(버튼 처리)에서 읽기: 버스 규칙은 readCANopenObject 가 따른다
+  async _readPfcObjectOutsideLoop(slaveId, index, numData = 2) {
+    try {
+      const r = await this.readCANopenObject(slaveId, index, 0x00, numData);
+      return (r && !r.error) ? r : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _decodePfcVersion(r) {
+    if (!r || !r.rawBytes) return null;
+    return r.rawBytes.filter(b => b !== 0x00)
+        .map(b => (b >= 0x20 && b < 0x7F) ? String.fromCharCode(b) : '.')
+        .join('');
+  }
+
+  /** 상태 한 주기. 0x2710 을 못 읽거나 상태 오브젝트 하나라도 실패하면 false */
+  async _readPfcStatus(slaveId, isActive) {
+    const view = this.pfcView;
+    const read = index => this._readPfcObjectInLoop(slaveId, index);
+
+    const linkResult = await read(0x2710);
+    view.link = linkResult && linkResult.value != null ? linkResult.value : null;
+    if (view.link === null) return false;
+
+    let ok = true;
+    if (view.link === 1) {
+      for (const obj of PFC_STATUS_OBJECTS) {
+        if (!isActive()) return ok;
+        const r = await read(obj.index);
+        let value = r && r.value != null ? r.value : null;
+        if (value === null) {
+          ok = false;
+        } else if (obj.signed && value > 0x7FFF) {
+          value -= 0x10000;
+        }
+        view[obj.key] = value;
+      }
+      view.protect = (view.protectLow !== null && view.protectHigh !== null) ?
+          (((view.protectHigh << 16) | view.protectLow) >>> 0) :
+          null;
+      if (view.protect !== null) view.protectSeen = (view.protectSeen | view.protect) >>> 0;
+      if (view.warning !== null) view.warningSeen = (view.warningSeen | view.warning) >>> 0;
+
+      if (view.fwVersion === null) {
+        view.fwVersion = this._decodePfcVersion(await this._readPfcObjectInLoop(slaveId, 0x27F5, 16));
+        view.bootVersion = this._decodePfcVersion(await this._readPfcObjectInLoop(slaveId, 0x27F4, 16));
+      }
+    } else {
+      // 연결이 아니면 Main 이 PFC 값을 0 으로 지운다: 표시하지 않음
+      PFC_STATUS_OBJECTS.forEach(o => view[o.key] = null);
+      view.protect = null;
+      view.fwVersion = null;
+      view.bootVersion = null;
+    }
+
+    if (this.pfcCommandsStale || (this.pfcPollStats.cycles % 10) === 0) {
+      this.pfcCommandsStale = false;
+      await this._readPfcCommands(index => this._readPfcObjectInLoop(slaveId, index));
+    }
+    return ok;
+  }
+
+  async _readPfcCommands(read) {
+    for (const obj of PFC_COMMAND_OBJECTS) {
+      const r = await read(obj.index);
+      this.pfcView[obj.key] = r && r.value != null ? r.value : null;
+    }
+  }
+
+  // 쓰기 뒤 지령 값 다시 읽기: 감시 중이면 다음 주기에, 아니면 바로 읽는다
+  async _refreshPfcCommands() {
+    if (this.pfcPollingRunning) {
+      this.pfcCommandsStale = true;
+      return;
+    }
+    const slaveId = this._getPfcSlaveId();
+    if (slaveId === null || !this.writer) return;
+    await this._readPfcCommands(index => this._readPfcObjectOutsideLoop(slaveId, index));
+    this._renderPfcView();
+  }
+
+  _renderPfcView() {
+    const view = this.pfcView;
+    const set = (id, text, tone = '') => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = tone ? `pfc-${tone}` : '';
+    };
+    const volt = v => `${(v / 10).toFixed(1)} V`;
+    const known = (...values) => values.every(v => v !== null && v !== undefined);
+
+    if (view.link === null) {
+      set('pfcLink', this.pfcPollingRunning ? '읽기 실패 (Main FW 미지원 또는 응답 없음)' : '—',
+          this.pfcPollingRunning ? 'bad' : 'dim');
+    } else {
+      const [text, tone] = PFC_LINK_NAMES[view.link] || [`잘못된 값 (${view.link})`, 'bad'];
+      set('pfcLink', text, tone);
+    }
+
+    if (known(view.state)) {
+      set('pfcState', PFC_STATE_NAMES[view.state] || `잘못된 값 (${view.state})`,
+          PFC_STATE_TONES[view.state] !== undefined ? PFC_STATE_TONES[view.state] : 'bad');
+    } else {
+      set('pfcState', '—', 'dim');
+    }
+    set('pfcVdc', known(view.vdc) ? volt(view.vdc) : '—', known(view.vdc) ? '' : 'dim');
+    set('pfcVdcPN', known(view.vdcP, view.vdcN) ? `${volt(view.vdcP)} / ${volt(view.vdcN)}` : '—',
+        known(view.vdcP, view.vdcN) ? '' : 'dim');
+    set('pfcVdcRef', known(view.vdcRef) ? volt(view.vdcRef) : '—', known(view.vdcRef) ? '' : 'dim');
+    set('pfcGridPeak', known(view.gridPeak) ? volt(view.gridPeak) : '—', known(view.gridPeak) ? '' : 'dim');
+    set('pfcGridFreq', known(view.gridFreq) ? `${(view.gridFreq / 100).toFixed(2)} Hz` : '—',
+        known(view.gridFreq) ? '' : 'dim');
+    set('pfcCurrent',
+        known(view.currentD, view.currentQ) ?
+            `${(view.currentD / 100).toFixed(2)} / ${(view.currentQ / 100).toFixed(2)} A` :
+            '—',
+        known(view.currentD, view.currentQ) ? '' : 'dim');
+    set('pfcVersion',
+        known(view.fwVersion) ? `${view.fwVersion || '—'} / ${view.bootVersion || '—'}` : '—',
+        known(view.fwVersion) ? '' : 'dim');
+    set('pfcLinkStats',
+        known(view.mapResponses) ?
+            `응답 ${view.mapResponses} · 프레임 오류 ${view.frameErrors ?? '—'} · 타임아웃 ${
+                view.timeouts ?? '—'} · 맵 v${view.mapVersion ?? '—'}` :
+            '—',
+        known(view.mapResponses) ? '' : 'dim');
+
+    // 지령
+    document.querySelectorAll('#pfcRunSegment button').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.run) === view.runCommand);
+    });
+    set('pfcResetCount', known(view.resetCount) ? String(view.resetCount) : '—');
+    set('pfcRefCommand',
+        known(view.refCommand) ? (view.refCommand === 0 ? '0 (PFC 기본값)' : volt(view.refCommand)) : '—');
+    const rangeKnown = known(view.refMin, view.refMax) && view.refMax > 0;
+    set('pfcRefRange', rangeKnown ? `${volt(view.refMin)} ~ ${volt(view.refMax)}` : '모름 (PFC 연결 필요)');
+    set('pfcDutyCommand', known(view.dutyCommand) ? `${(view.dutyCommand / 10).toFixed(1)} %` : '—');
+
+    // 입력란이 비어 있으면 지금 지령으로 채운다 (입력 중인 값은 건드리지 않음)
+    const refInput = document.getElementById('pfcRefInput');
+    if (refInput) {
+      if (rangeKnown) {
+        refInput.min = String(view.refMin / 10);
+        refInput.max = String(view.refMax / 10);
+      }
+      if (refInput.value === '' && document.activeElement !== refInput && known(view.refCommand) &&
+          view.refCommand !== 0) {
+        refInput.value = String(view.refCommand / 10);
+      }
+    }
+    const dutyInput = document.getElementById('pfcDutyInput');
+    if (dutyInput && dutyInput.value === '' && document.activeElement !== dutyInput &&
+        known(view.dutyCommand)) {
+      dutyInput.value = String(view.dutyCommand / 10);
+    }
+
+    this._renderPfcFlags();
+  }
+
+  _renderPfcFlags() {
+    const view = this.pfcView;
+    const draw = (id, bits, now, seen) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = bits.map((bit, i) => {
+        const isOn = now !== null && now !== undefined && ((now >>> i) & 1) === 1;
+        const wasOn = ((seen >>> i) & 1) === 1;
+        const cls = isOn ? 'active' : (wasOn ? 'seen' : '');
+        return `<span class="pfc-flag ${cls}" title="bit ${i} · ${bit.key}">${bit.label}</span>`;
+      }).join('');
+    };
+    draw('pfcProtectFlags', PFC_PROTECT_BITS, view.protect, view.protectSeen);
+    draw('pfcWarningFlags', PFC_WARNING_BITS, view.warning, view.warningSeen);
+  }
+
+  _addPfcTrendPoint() {
+    const view = this.pfcView;
+    const chart = this.pfcTrendChart;
+    if (!chart || view.link !== 1) return;
+    const values = PFC_TREND_CHANNELS.map(ch => view[ch.key]);
+    if (values.some(v => v === null || v === undefined)) return;
+    values.forEach((v, i) => chart.addDataPoint(i, v / 10));
+    chart.render();
+  }
+
+  /** Main 오브젝트에 지령 쓰기. Main 이 거부(범위 밖 등)하거나 응답이 없으면 false */
+  async _writePfcObject(index, value, label) {
+    const slaveId = this._getPfcSlaveId();
+    if (slaveId === null) {
+      this.showToast('Slave 를 선택하세요', 'warning');
+      return false;
+    }
+    if (!this.writer) {
+      this.showToast('장치에 연결되어 있지 않습니다', 'warning');
+      return false;
+    }
+    if (this.firmwareUpdateInProgress) {
+      this.showToast('펌웨어 다운로드 중에는 지령을 보낼 수 없습니다', 'warning');
+      return false;
+    }
+    let r = null;
+    try {
+      r = await this.writeCANopenObject(slaveId, index, 0x00, value & 0xFFFF);
+    } catch {
+      r = null;
+    }
+    if (!r || r.error) {
+      this.showToast(`${label}: 실패 (Main 이 거부했거나 응답 없음, 통신 모니터 확인)`, 'error');
+      await this._refreshPfcCommands();
+      return false;
+    }
+    this.showToast(`${label}: 보냄`, 'success');
+    await this._refreshPfcCommands();
+    return true;
+  }
+
+  async _sendPfcRunCommand(command) {
+    const name = PFC_RUN_COMMAND_NAMES[command];
+    if (name === undefined) return;
+    if (command === 1) {
+      const confirmed = await this.showConfirm(
+          'PFC 에 운전 지령을 보냅니다. PFC 가 스위칭을 시작해 DC-link 를 기준 전압까지 승압합니다. 계속할까요?',
+          'PFC 운전');
+      if (!confirmed) return;
+    } else if (command === 3) {
+      const duty = this.pfcView.dutyCommand;
+      const dutyText = duty === null ? '모름' : `${(duty / 10).toFixed(1)} %`;
+      const confirmed = await this.showConfirm(
+          `PFC 버스트 시험을 시작합니다. DC-link 전압 제어 없이 U, V, W 에 같은 고정 duty 로 스위칭합니다 (지금 duty 지령 ${
+              dutyText}). 계속할까요?`,
+          'PFC 버스트 시험');
+      if (!confirmed) return;
+    }
+    await this._writePfcObject(0x2723, command, `운전 지령 '${name}'`);
+  }
+
+  async _sendPfcReset() {
+    const view = this.pfcView;
+    if (this.pfcPollingRunning && view.link === 1 && view.state !== null && view.state !== 2) {
+      this.showToast('PFC 가 FAULT 상태가 아닙니다. 리셋은 FAULT 에서만 동작합니다', 'warning');
+      return;
+    }
+    await this._writePfcObject(0x2724, 1, '고장 리셋');
+  }
+
+  /** @param {number|null} forcedRaw 0 이면 PFC 기본값으로, null 이면 입력란 값을 보냄 */
+  async _applyPfcReference(forcedRaw) {
+    let raw = forcedRaw;
+    if (raw === null) {
+      const input = document.getElementById('pfcRefInput');
+      const volts = parseFloat(input ? input.value : '');
+      if (!Number.isFinite(volts)) {
+        this.showToast('DC-link 기준을 V 단위로 입력하세요', 'warning');
+        return;
+      }
+      raw = Math.round(volts * 10);
+    }
+    if (raw !== 0) {
+      const {refMin, refMax} = this.pfcView;
+      if (refMin === null || refMax === null || refMax === 0) {
+        this.showToast('허용 범위를 아직 모릅니다. PFC 가 연결된 상태에서 감시를 시작한 뒤 다시 시도하세요', 'warning');
+        return;
+      }
+      if (raw < refMin || raw > refMax) {
+        this.showToast(`허용 범위 ${(refMin / 10).toFixed(1)} ~ ${(refMax / 10).toFixed(1)} V 밖입니다`, 'warning');
+        return;
+      }
+    }
+    await this._writePfcObject(
+        0x2725, raw, raw === 0 ? 'DC-link 기준 기본값' : `DC-link 기준 ${(raw / 10).toFixed(1)} V`);
+  }
+
+  async _applyPfcBurstDuty() {
+    const input = document.getElementById('pfcDutyInput');
+    const percent = parseFloat(input ? input.value : '');
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      this.showToast('버스트 duty 는 0 ~ 100 % 로 입력하세요', 'warning');
+      return;
+    }
+    const raw = Math.round(percent * 10);
+    await this._writePfcObject(0x2726, raw, `버스트 duty ${(raw / 10).toFixed(1)} %`);
+  }
+
+  /** Chart 페이지를 PFC 대상(FC74·FC75)으로 연다 */
+  _openPfcChart() {
+    if ((this.chartRunning || this.triggerRunning) && this.chartTarget !== 'pfc') {
+      this.showToast('Inverter 차트를 정지한 뒤 PFC 로 바꾸세요', 'warning');
+      return;
+    }
+    if (this.chartTarget !== 'pfc') this.setChartTarget('pfc');
+    const targetEl = document.getElementById('chartTarget');
+    if (targetEl) targetEl.value = 'pfc';
+    this.switchPage('chart');
+    this._setMenuActive('chart');
   }
 
   renderDeviceSetupConfig(device, {autoRead = false} = {}) {

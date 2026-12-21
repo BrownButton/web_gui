@@ -160,6 +160,10 @@
                     <span class="menu-item-icon">🧪</span>
                     <span class="menu-item-text">Temp 0x2702</span>
                 </div>
+                <div class="menu-item" id="pfcMenuItem" data-page="pfc" style="display: none;">
+                    <span class="menu-item-icon">⚡</span>
+                    <span class="menu-item-text">PFC</span>
+                </div>
             </nav>
 
             <!-- Settings Button at Bottom -->
@@ -2500,6 +2504,111 @@
                                     <tbody id="temp2702Tbody"></tbody>
                                 </table>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PFC Page (개발자 모드) — Main 을 거쳐 PFC 상태 감시와 지령 (Main 오브젝트 0x2710 ~ 0x2728) -->
+                <div id="page-pfc" class="page-content">
+                    <div class="pfc-page">
+                        <div class="pfc-card">
+                            <div class="pfc-card-header">
+                                <div>
+                                    <div class="pfc-title">PFC</div>
+                                    <div class="pfc-subtitle">Main 을 거쳐 PFC 상태를 읽고 지령을 보냅니다. 지령은 Main 이 유지하며 100 ms 마다 PFC 로 보냅니다.</div>
+                                </div>
+                            </div>
+                            <div class="pfc-toolbar">
+                                <label>Slave</label>
+                                <select id="pfcSlaveSelect" class="pfc-input"><option value="">— 선택 —</option></select>
+                                <label>주기(ms)</label>
+                                <input type="number" id="pfcInterval" class="pfc-input pfc-input-narrow" value="200" min="100" step="50">
+                                <button id="pfcStartBtn" class="btn btn-success btn-sm">▶ 감시 시작</button>
+                                <button id="pfcStopBtn" class="btn btn-danger btn-sm" disabled>■ 정지</button>
+                                <div class="pfc-spacer"></div>
+                                <span class="pfc-poll-stat">주기 <b id="pfcCycles">0</b> · 실패 <b id="pfcErrors">0</b></span>
+                                <button id="pfcOpenChartBtn" class="btn btn-secondary btn-sm" title="Chart 페이지를 PFC 대상으로 엽니다 (FC74·FC75)">📈 파형 차트</button>
+                            </div>
+                        </div>
+
+                        <div class="pfc-grid">
+                            <!-- 상태 -->
+                            <div class="pfc-card">
+                                <div class="pfc-section-title">상태</div>
+                                <table class="pfc-table">
+                                    <tr><th>링크</th><td id="pfcLink">—</td></tr>
+                                    <tr><th>PFC 상태</th><td id="pfcState">—</td></tr>
+                                    <tr><th>DC-link</th><td id="pfcVdc">—</td></tr>
+                                    <tr><th>DC-link P / N</th><td id="pfcVdcPN">—</td></tr>
+                                    <tr><th>DC-link 기준 (적용 중)</th><td id="pfcVdcRef">—</td></tr>
+                                    <tr><th>계통 전압 피크</th><td id="pfcGridPeak">—</td></tr>
+                                    <tr><th>계통 주파수</th><td id="pfcGridFreq">—</td></tr>
+                                    <tr><th>입력 전류 d / q</th><td id="pfcCurrent">—</td></tr>
+                                    <tr><th>PFC FW / Boot</th><td id="pfcVersion">—</td></tr>
+                                    <tr><th>링크 통계</th><td id="pfcLinkStats">—</td></tr>
+                                </table>
+                            </div>
+
+                            <!-- 지령 -->
+                            <div class="pfc-card">
+                                <div class="pfc-section-title">지령</div>
+                                <div class="pfc-row">
+                                    <span class="pfc-row-label">운전 지령</span>
+                                    <div class="pfc-segment" id="pfcRunSegment">
+                                        <button data-run="0">자동</button>
+                                        <button data-run="1">운전</button>
+                                        <button data-run="2">정지</button>
+                                        <button data-run="3">버스트</button>
+                                    </div>
+                                </div>
+                                <div class="pfc-hint">자동: 지령 없음. PFC 는 전원을 넣은 뒤 계통이 준비되면 스스로 운전하고, 이미 STOP 이면 그대로 있습니다. 운전, 정지, 버스트: Main 이 값을 유지해 계속 보내며, 링크가 끊겨도 PFC 는 마지막 지령을 따릅니다.</div>
+
+                                <div class="pfc-row">
+                                    <span class="pfc-row-label">고장 리셋</span>
+                                    <button id="pfcResetBtn" class="btn btn-warning btn-sm">리셋</button>
+                                    <span class="pfc-hint-inline">FAULT 상태에서만 동작 · 요청 <b id="pfcResetCount">—</b>회</span>
+                                </div>
+
+                                <div class="pfc-row">
+                                    <span class="pfc-row-label">DC-link 기준</span>
+                                    <input type="number" id="pfcRefInput" class="pfc-input pfc-input-narrow" step="1" min="0">
+                                    <span>V</span>
+                                    <button id="pfcRefApplyBtn" class="btn btn-primary btn-sm">적용</button>
+                                    <button id="pfcRefDefaultBtn" class="btn btn-secondary btn-sm" title="0 을 보내 PFC 기본값으로 되돌립니다">기본값</button>
+                                </div>
+                                <div class="pfc-hint">지령 <b id="pfcRefCommand">—</b> · 허용 범위 <b id="pfcRefRange">—</b> (PFC 가 알려 준 값, 0 = PFC 기본값)</div>
+
+                                <div class="pfc-row">
+                                    <span class="pfc-row-label">버스트 duty</span>
+                                    <input type="number" id="pfcDutyInput" class="pfc-input pfc-input-narrow" step="0.1" min="0" max="100">
+                                    <span>%</span>
+                                    <button id="pfcDutyApplyBtn" class="btn btn-primary btn-sm">적용</button>
+                                </div>
+                                <div class="pfc-hint">지령 <b id="pfcDutyCommand">—</b> · 0 ~ 100 %, BURST 상태에서 적용됩니다.</div>
+                            </div>
+                        </div>
+
+                        <!-- 보호 / 경고 -->
+                        <div class="pfc-card">
+                            <div class="pfc-section-title">
+                                보호 / 경고
+                                <button id="pfcClearSeenBtn" class="btn btn-secondary btn-sm pfc-title-btn" title="감시 중 한 번이라도 켜졌던 표시를 지웁니다">기록 지움</button>
+                            </div>
+                            <div class="pfc-hint">진한 색: 지금 켜짐. 옅은 색: 감시 중 켜졌다가 꺼짐. 보호 비트는 복귀 시간이 지나면 꺼지므로 FAULT 원인이 이미 꺼져 있을 수 있습니다.</div>
+                            <div class="pfc-flag-group-title">보호 (protect)</div>
+                            <div class="pfc-flags" id="pfcProtectFlags"></div>
+                            <div class="pfc-flag-group-title">경고 (warning)</div>
+                            <div class="pfc-flags pfc-warning" id="pfcWarningFlags"></div>
+                        </div>
+
+                        <!-- 추이 -->
+                        <div class="pfc-card">
+                            <div class="pfc-section-title">
+                                추이 (감시 주기마다 1점)
+                                <button id="pfcTrendClearBtn" class="btn btn-secondary btn-sm pfc-title-btn">지움</button>
+                            </div>
+                            <div class="pfc-legend" id="pfcTrendLegend"></div>
+                            <div class="pfc-trend-wrap"><canvas id="pfcTrendCanvas"></canvas></div>
                         </div>
                     </div>
                 </div>
