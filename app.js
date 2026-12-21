@@ -15,6 +15,9 @@ const CHART_TICK_MS = 0.0625;
 /** Continuous 수집의 최소 샘플링 주기(틱). 320틱 = 20 ms */
 const CHART_CONTINUOUS_MIN_PERIOD = 320;
 
+/** Trigger Position 기본값(%). 트리거 앞뒤를 같은 길이로 담음. Reset 버튼이 이 값으로 되돌림 */
+const CHART_TRIGGER_POSITION_DEFAULT = 50;
+
 /**
  * 차트 대상 보드별 설정.
  * - inverter: Main이 FC64·FC65를 Inverter로 전달
@@ -16600,6 +16603,13 @@ class ModbusDashboard {
     });
     document.getElementById('triggerPosition')
         ?.addEventListener('input', () => this._updateTriggerCaptureInfo());
+    document.getElementById('triggerPositionReset')
+        ?.addEventListener('click', () => {
+          const posEl = document.getElementById('triggerPosition');
+          if (!posEl || posEl.disabled) return;
+          posEl.value = String(CHART_TRIGGER_POSITION_DEFAULT);
+          posEl.dispatchEvent(new Event('input'));
+        });
     this._updateTriggerCaptureInfo();
     this._syncTriggerSource();
 
@@ -17234,7 +17244,7 @@ class ModbusDashboard {
       'chartTarget', 'chartAcqModeContinuous', 'chartAcqModeTrigger',
       'chartSampleRate', 'chartSlaveId',
       'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger', 'chartCh4Trigger',
-      'triggerLevel', 'triggerPosition', 'triggerNumData'
+      'triggerLevel', 'triggerPosition', 'triggerPositionReset', 'triggerNumData'
     ];
     const els = [
       ...ids.map(id => document.getElementById(id)),
