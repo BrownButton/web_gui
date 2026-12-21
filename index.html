@@ -2969,7 +2969,7 @@
                                             </div>
                                         </div>
                                         <div class="chart-acq-row">
-                                            <span class="chart-acq-lbl">Sampling</span>
+                                            <span class="chart-acq-lbl"><span class="acq-cont-only">Sampling</span><span class="acq-trig-only">Capture</span></span>
                                             <div class="chart-acq-val">
                                                 <select id="chartSampleRate">
                                                     <!-- value = Period 틱 수 (1틱 = 62.5 μs, app.js CHART_TICK_MS) -->
@@ -2987,6 +2987,14 @@
                                                     <option value="16000">1000.000 ms</option>
                                                 </select>
                                                 <span class="chart-acq-calc acq-cont-only">(20 ms 이상)</span>
+                                                <span class="chart-acq-calc acq-trig-only">×</span>
+                                                <select id="triggerNumData" class="acq-trig-only" title="샘플 수">
+                                                    <option value="256">256</option>
+                                                    <option value="512" selected>512</option>
+                                                    <option value="768">768</option>
+                                                    <option value="1024">1024</option>
+                                                </select>
+                                                <span class="chart-acq-calc acq-trig-only">= <b id="triggerCaptureLength">64.0 ms</b></span>
                                             </div>
                                         </div>
                                         <div class="chart-acq-row acq-cont-only">
@@ -2999,34 +3007,33 @@
                                             </div>
                                         </div>
                                         <div class="chart-acq-row acq-trig-only">
-                                            <span class="chart-acq-lbl">Samples</span>
-                                            <div class="chart-acq-val"><input type="number" id="triggerNumData" value="512" min="256" max="1024" step="256" class="chart-acq-num"></div>
-                                        </div>
-                                        <div class="chart-acq-row acq-trig-only">
                                             <span class="chart-acq-lbl">Source</span>
-                                            <div class="chart-acq-val">
-                                                <button class="param-picker-trigger trigger-picker-btn" id="triggerSourcePicker" type="button">
-                                                    <span class="param-picker-trigger-label">채널 선택...</span>
-                                                    <span class="param-picker-trigger-arrow">▾</span>
-                                                </button>
+                                            <div class="chart-acq-val chart-src-chips" id="triggerSourceChips">
+                                                <button type="button" class="chart-src-chip" data-ch="0"><i></i>CH1</button>
+                                                <button type="button" class="chart-src-chip" data-ch="1"><i></i>CH2</button>
+                                                <button type="button" class="chart-src-chip" data-ch="2"><i></i>CH3</button>
+                                                <button type="button" class="chart-src-chip" data-ch="3"><i></i>CH4</button>
+                                                <button type="button" class="chart-src-chip" data-imm="1" title="조건 없이 시작하자마자 수집">즉시</button>
+                                                <!-- CH1~CH4 밖의 파라미터: 기존 파라미터 피커. 고른 이름은 Level 옆에 표시하고 칩에는 ⋯만 보임 -->
+                                                <button type="button" class="chart-src-chip chart-src-more" id="triggerSourcePicker" title="CH1~CH4 밖의 파라미터를 소스로 고름">⋯<span class="param-picker-trigger-label" hidden></span></button>
                                             </div>
                                         </div>
-                                        <div class="chart-acq-row acq-trig-only">
+                                        <div class="chart-acq-row acq-trig-only acq-cond">
                                             <span class="chart-acq-lbl">Edge</span>
                                             <div class="chart-acq-val">
-                                                <select id="triggerEdge">
-                                                    <option value="falling">Negative</option>
-                                                    <option value="rising">Positive</option>
-                                                </select>
+                                                <div class="chart-seg chart-seg-sm" id="triggerEdge" role="group" aria-label="Edge" data-value="falling">
+                                                    <button type="button" data-edge="rising" aria-pressed="false">↗ Positive</button>
+                                                    <button type="button" data-edge="falling" class="on" aria-pressed="true">↘ Negative</button>
+                                                </div>
                                             </div>
                                         </div>
-                                        <div class="chart-acq-row acq-trig-only">
+                                        <div class="chart-acq-row acq-trig-only acq-cond">
                                             <span class="chart-acq-lbl">Level</span>
-                                            <div class="chart-acq-val"><input type="number" id="triggerLevel" value="1000" class="chart-acq-num"></div>
+                                            <div class="chart-acq-val"><input type="number" id="triggerLevel" value="1000" class="chart-acq-num"><span class="chart-acq-ref" id="triggerLevelRef"></span></div>
                                         </div>
                                         <div class="chart-acq-row acq-trig-only">
                                             <span class="chart-acq-lbl">Position</span>
-                                            <div class="chart-acq-val"><input type="number" id="triggerPosition" value="50" min="1" max="99" class="chart-acq-num"><span class="chart-acq-calc">% (1~99)</span></div>
+                                            <div class="chart-acq-val"><input type="range" id="triggerPosition" value="50" min="1" max="99" class="chart-acq-range"><span class="chart-acq-calc" id="triggerPositionText"></span></div>
                                         </div>
                                     </fieldset>
 

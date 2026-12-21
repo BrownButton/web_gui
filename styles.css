@@ -8239,7 +8239,8 @@ body.chart-active .chart-page-container {
 .chart-capture-locked select:disabled,
 .chart-capture-locked input:disabled:not(.ch-range-input),
 .chart-capture-locked .param-picker-trigger:disabled,
-.chart-capture-locked .chart-seg button:disabled {
+.chart-capture-locked .chart-seg button:disabled,
+.chart-capture-locked .chart-src-chip:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
@@ -8806,6 +8807,41 @@ body.chart-active .chart-page-container {
 .chart-acq-num { width: 70px; text-align: right; }
 .chart-acq-calc { font-size: 11px; color: var(--tc-sub); white-space: nowrap; }
 .chart-acq-calc b { color: var(--tc-text); font-weight: 700; }
+.chart-acq-ref {
+    font-size: 11px;
+    color: var(--tc-sub);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.chart-acq-range { width: 104px; accent-color: var(--tc-blue); }
+.chart-seg-sm button { padding: 3px 9px; font-size: 11px; }
+
+/* Trigger 소스 칩: CH1~CH4(채널 색 점), 즉시, ⋯(다른 파라미터) */
+.chart-src-chips { gap: 3px; }
+.chart-src-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1.5px solid var(--tc-line);
+    background: #fff;
+    border-radius: 14px;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--tc-text);
+    font-family: var(--tc-font);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.chart-src-chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chart-src-chip.on { border-color: var(--tc-blue); background: var(--tc-blue-bg); color: var(--tc-blue); }
+.chart-src-chip.chart-src-more { color: var(--tc-sub); border-style: dashed; }
+.chart-src-chip.chart-src-more.on { color: var(--tc-blue); border-style: solid; }
+/* 즉시 트리거에서는 Edge, Level이 쓰이지 않음 */
+.chart-acq[data-src="imm"] .acq-cond { opacity: 0.45; pointer-events: none; }
+
 /* 고른 방식의 행만 보임 */
 .chart-acq[data-mode="continuous"] .acq-trig-only,
 .chart-acq[data-mode="trigger"] .acq-cont-only { display: none; }

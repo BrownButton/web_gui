@@ -12850,6 +12850,7 @@ class ModbusDashboard {
             saved[i].value = item.dataset.value;
             saved[i].label = `${name} (${hex})`;
             localStorage.setItem(settingsKey, JSON.stringify(saved));
+            this._syncTriggerSource();
           });
 
       // Search
@@ -13006,11 +13007,11 @@ class ModbusDashboard {
           const addrEl = item.querySelector('.param-picker-addr');
           const name = item.childNodes[0].textContent.trim();
           const hex = addrEl ? addrEl.textContent.trim() : '';
-          triggerBtn.dataset.selectedValue = item.dataset.value;
           triggerBtn.querySelector('.param-picker-trigger-label').textContent =
               `${name} (${hex})`;
           triggerBtn.classList.add('has-selection');
           popup.style.display = 'none';
+          this._selectTriggerSourceValue(item.dataset.value, `${name} (${hex})`);
         });
 
     // 검색
@@ -13066,10 +13067,125 @@ class ModbusDashboard {
     this._installChartPickerOutsideClick();
 
     // 기본 선택: Immediate Trigger
-    triggerBtn.dataset.selectedValue = '255';
     triggerBtn.querySelector('.param-picker-trigger-label').textContent =
         'Immediate Trigger (0xFF)';
     triggerBtn.classList.add('has-selection');
+    this.setTriggerSource({kind: 'imm'});
+  }
+
+  /**
+   * 트리거 소스를 정함. CH1~CH4는 그 채널에 지금 고른 파라미터가 소스이고, 채널의
+   * 파라미터를 바꾸면 소스도 따라감. 실제 값은 #triggerSourcePicker의
+   * data-selected-value에 두어 startTriggerCapture()가 읽음
+   * @param {{kind: 'imm'}|{kind: 'ch', ch: number}|
+   *     {kind: 'param', value: number, label: string}} src
+   */
+  setTriggerSource(src) {
+    this.triggerSource = src;
+    this._syncTriggerSource();
+  }
+
+  /** ⋯ 피커에서 고른 값. 0xFF는 즉시, CH1~CH4의 파라미터와 같으면 그 채널 */
+  _selectTriggerSourceValue(value, label) {
+    const v = parseInt(value);
+    if (isNaN(v) || v === 0xFF) {
+      this.setTriggerSource({kind: 'imm'});
+      return;
+    }
+    const ch = [0, 1, 2, 3].find(
+        i => parseInt(document.getElementById(`chartCh${i + 1}Trigger`)
+                          ?.dataset.selectedValue) === v);
+    this.setTriggerSource(
+        ch !== undefined ? {kind: 'ch', ch} : {kind: 'param', value: v, label});
+  }
+
+  /** CH 칩과 Level 기준 표시에 쓰는 채널 파라미터 이름(번호 표기 제외) */
+  _getChartChannelName(i) {
+    const label = document
+        .querySelector(`#chartCh${i + 1}Trigger .param-picker-trigger-label`)
+        ?.textContent ?? '';
+    return label.replace(/\s*\(0x[0-9A-Fa-f]+\)\s*$/, '').trim();
+  }
+
+  /** 소스 칩, 소스 값, Level 기준 표시를 this.triggerSource에 맞춤 */
+  _syncTriggerSource() {
+    const src = this.triggerSource || {kind: 'imm'};
+    let value = 0xFF;
+    let ref = '즉시: 조건 없이 바로 수집';
+    if (src.kind === 'ch') {
+      const v = parseInt(document.getElementById(`chartCh${src.ch + 1}Trigger`)
+                             ?.dataset.selectedValue);
+      value = isNaN(v) ? 0xFF : v;
+      ref = `CH${src.ch + 1} ${this._getChartChannelName(src.ch)} 기준`;
+    } else if (src.kind === 'param') {
+      value = src.value;
+      ref = `${src.label} 기준`;
+    }
+    const pickerBtn = document.getElementById('triggerSourcePicker');
+    if (pickerBtn) pickerBtn.dataset.selectedValue = String(value);
+    const card = document.getElementById('chartAcqCard');
+    if (card) card.dataset.src = src.kind;
+
+    document.querySelectorAll('#triggerSourceChips .chart-src-chip')
+        .forEach(chip => {
+          let on;
+          if (chip.dataset.ch !== undefined) {
+            const i = parseInt(chip.dataset.ch);
+            on = src.kind === 'ch' && src.ch === i;
+            const dot = chip.querySelector('i');
+            if (dot) dot.style.background = this.chartManager?.channels[i]?.color ?? '';
+            chip.title = `CH${i + 1} ${this._getChartChannelName(i)}`;
+          } else if (chip.dataset.imm) {
+            on = src.kind === 'imm';
+          } else {
+            on = src.kind === 'param';
+          }
+          chip.classList.toggle('on', on);
+          chip.setAttribute('aria-pressed', String(on));
+        });
+    const refEl = document.getElementById('triggerLevelRef');
+    if (refEl) {
+      refEl.textContent = ref;
+      refEl.title = ref;
+    }
+  }
+
+  /** Edge 버튼. 값은 #triggerEdge의 data-value('rising' | 'falling') */
+  _setTriggerEdge(edge) {
+    const el = document.getElementById('triggerEdge');
+    if (!el) return;
+    el.dataset.value = edge;
+    el.querySelectorAll('button[data-edge]').forEach(btn => {
+      const on = btn.dataset.edge === edge;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  /** 시간(ms)을 "0.38 ms", "64.0 ms", "1.02 s"처럼 표시 */
+  _formatChartDuration(ms) {
+    if (ms < 10) return `${ms.toFixed(2)} ms`;
+    if (ms < 1000) return `${ms.toFixed(1)} ms`;
+    return `${(ms / 1000).toFixed(2)} s`;
+  }
+
+  /** Capture 길이(주기 × 샘플 수)와 Position에 따른 트리거 앞뒤 시간을 표시 */
+  _updateTriggerCaptureInfo() {
+    const ticks = parseInt(document.getElementById('chartSampleRate')?.value) || 0;
+    const n = parseInt(document.getElementById('triggerNumData')?.value) || 0;
+    const posEl = document.getElementById('triggerPosition');
+    const pos = parseInt(posEl?.value) || 0;
+    const periodMs = ticks * CHART_TICK_MS;
+    // startTriggerCapture()의 preTriggerSamples와 같은 식
+    const pre = Math.round(n * pos / 100);
+    const lenEl = document.getElementById('triggerCaptureLength');
+    if (lenEl) lenEl.textContent = this._formatChartDuration(n * periodMs);
+    const textEl = document.getElementById('triggerPositionText');
+    if (textEl) {
+      textEl.innerHTML = `앞 <b>${this._formatChartDuration(pre * periodMs)}</b>` +
+          ` | 뒤 <b>${this._formatChartDuration((n - pre) * periodMs)}</b>`;
+    }
+    if (posEl) posEl.title = `Position ${pos} % (트리거 앞 ${pre}샘플)`;
   }
 
   /**
@@ -16455,6 +16571,30 @@ class ModbusDashboard {
     this._renderChartAcqMode();
     this._applyChartSampleRateConstraints();
 
+    // Trigger 소스 칩(CH1~CH4, 즉시). ⋯ 칩은 initTriggerSourcePicker()가 팝업을 엶
+    document.getElementById('triggerSourceChips')
+        ?.addEventListener('click', (e) => {
+          const chip = e.target.closest('.chart-src-chip');
+          if (!chip || chip.disabled) return;
+          if (chip.dataset.ch !== undefined) {
+            this.setTriggerSource({kind: 'ch', ch: parseInt(chip.dataset.ch)});
+          } else if (chip.dataset.imm) {
+            this.setTriggerSource({kind: 'imm'});
+          }
+        });
+    document.getElementById('triggerEdge')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-edge]');
+      if (btn && !btn.disabled) this._setTriggerEdge(btn.dataset.edge);
+    });
+    ['chartSampleRate', 'triggerNumData'].forEach(id => {
+      document.getElementById(id)?.addEventListener(
+          'change', () => this._updateTriggerCaptureInfo());
+    });
+    document.getElementById('triggerPosition')
+        ?.addEventListener('input', () => this._updateTriggerCaptureInfo());
+    this._updateTriggerCaptureInfo();
+    this._syncTriggerSource();
+
     // Y-Axis: Auto 체크박스 + Min/Max 입력 → fixedYRange
     for (let i = 0; i < 4; i++) {
       const autoEl = document.getElementById(`chartCh${i + 1}Auto`);
@@ -16812,7 +16952,8 @@ class ModbusDashboard {
             parseInt(document.getElementById('triggerNumData')?.value ?? 512)));
     const level =
         parseFloat(document.getElementById('triggerLevel')?.value ?? 0);
-    const edgeStr = document.getElementById('triggerEdge')?.value ?? 'rising';
+    const edgeStr =
+        document.getElementById('triggerEdge')?.dataset.value ?? 'falling';
     const edge = edgeStr === 'falling' ? 1 : 0;  // 0=Rising, 1=Falling
 
     // 트리거 소스 채널: 피커에서 읽은 chNum (0xFF=Immediate, 그 외=Chart
@@ -17085,11 +17226,14 @@ class ModbusDashboard {
       'chartTarget', 'chartAcqModeContinuous', 'chartAcqModeTrigger',
       'chartSampleRate', 'chartSlaveId',
       'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger', 'chartCh4Trigger',
-      'triggerSourcePicker', 'triggerEdge', 'triggerLevel', 'triggerPosition',
-      'triggerNumData'
+      'triggerLevel', 'triggerPosition', 'triggerNumData'
     ];
-    ids.forEach(id => {
-      const el = document.getElementById(id);
+    const els = [
+      ...ids.map(id => document.getElementById(id)),
+      // 트리거 소스 칩(⋯ 피커 포함)과 Edge 버튼
+      ...document.querySelectorAll('#triggerSourceChips button, #triggerEdge button')
+    ];
+    els.forEach(el => {
       if (!el) return;
       el.disabled = locked;
       if (locked) {
