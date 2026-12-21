@@ -12693,6 +12693,13 @@ class ModbusDashboard {
     localStorage.setItem('chartTarget', target);
     this._renderChartTarget();
 
+    // 이전 대상의 파형이 새 대상의 채널 이름 아래 남지 않게 지움
+    if (this.chartManager) this.chartManager.clearData();
+    for (let i = 0; i < 4; i++) {
+      const valueEl = document.getElementById(`chartCh${i + 1}Value`);
+      if (valueEl) valueEl.textContent = '--';
+    }
+
     // 이전 대상의 팝업 제거
     document
         .querySelectorAll(
@@ -12717,6 +12724,23 @@ class ModbusDashboard {
 
     this.initChartChannelPickers();
     this.initTriggerSourcePicker();
+  }
+
+  /**
+   * 차트 채널, 트리거 소스 팝업을 바깥 클릭으로 닫는 문서 리스너를 한 번만 등록.
+   * 대상을 바꿀 때마다 팝업을 다시 만들므로 팝업마다 등록하면 리스너가 쌓임
+   */
+  _installChartPickerOutsideClick() {
+    if (this._chartPickerOutsideClickInstalled) return;
+    this._chartPickerOutsideClickInstalled = true;
+    document.addEventListener('click', () => {
+      document
+          .querySelectorAll(
+              '.param-picker-popup[data-chart-ch-idx], #triggerSourcePickerPopup')
+          .forEach(p => {
+            p.style.display = 'none';
+          });
+    });
   }
 
   /**
@@ -12828,9 +12852,7 @@ class ModbusDashboard {
 
       popup.addEventListener('click', (e) => e.stopPropagation());
 
-      document.addEventListener('click', () => {
-        popup.style.display = 'none';
-      });
+      this._installChartPickerOutsideClick();
 
       // Pre-select default channel
       const defNum = defaults[i];
@@ -12991,9 +13013,7 @@ class ModbusDashboard {
 
     popup.addEventListener('click', (e) => e.stopPropagation());
 
-    document.addEventListener('click', () => {
-      popup.style.display = 'none';
-    });
+    this._installChartPickerOutsideClick();
 
     // 기본 선택: Immediate Trigger
     triggerBtn.dataset.selectedValue = '255';
