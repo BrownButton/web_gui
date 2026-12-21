@@ -2831,7 +2831,8 @@
                                     <span class="chart-cbar-lbl">ID</span>
                                     <input type="number" id="chartSlaveId" value="1" min="1" max="247" class="chart-id-input">
                                     <span class="chart-status-chip">Pts: <b id="chartTotalPoints">0</b></span>
-                                    <span class="chart-status-chip">Samples: <b id="chartSampleCount">0</b></span>
+                                    <!-- Samples는 Pts와 같은 값(전체 샘플 수)이라 숨김. 코드는 계속 갱신함 -->
+                                    <span class="chart-status-chip" hidden>Samples: <b id="chartSampleCount">0</b></span>
                                     <span class="chart-status-chip">Range: <b id="chartTimeRange">0s</b></span>
                                     <button class="chart-tool-btn" id="chartExportCsvBtn" title="Export CSV">CSV</button>
                                     <button class="chart-tool-btn" id="chartExportPngBtn" title="Export PNG">PNG</button>

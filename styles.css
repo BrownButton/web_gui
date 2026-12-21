@@ -8493,7 +8493,16 @@ body.chart-active .chart-page-container {
     border-radius: var(--tc-radius-pill);
     padding: 2px 8px;
 }
-.chart-status-chip b { color: var(--tc-text); font-weight: 600; }
+.chart-status-chip b {
+    color: var(--tc-text);
+    font-weight: 600;
+    /* 숫자 칸 폭을 고정해 수집 중 자릿수가 늘어도 컨트롤 바 줄바꿈이 바뀌지 않게 함 */
+    display: inline-block;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+#chartTotalPoints { min-width: 6ch; }   /* 예: 720.0k */
+#chartTimeRange { min-width: 8ch; }     /* 예: 59.99s, 12m 3.4s */
 
 /* ── 탭 내비게이션 ── */
 .chart-tab-nav {
