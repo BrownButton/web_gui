@@ -2790,6 +2790,15 @@
 
                             <!-- 컨트롤 바: 상태 + 액션 버튼 + 툴 버튼 -->
                             <div class="chart-control-bar">
+                                <!-- 차트 대상 보드: 맨 앞에 두고 PFC 이면 주황색 (_renderChartTarget) -->
+                                <div class="chart-target-group" id="chartTargetGroup" title="차트를 볼 보드. PFC는 Main을 거쳐 FC74·FC75로 읽음">
+                                    <span class="chart-cbar-lbl">대상</span>
+                                    <select id="chartTarget" class="chart-target-select">
+                                        <option value="inverter">Inverter</option>
+                                        <option value="pfc">PFC</option>
+                                    </select>
+                                </div>
+                                <div class="chart-cbar-sep"></div>
                                 <div class="chart-status-group">
                                     <span class="chart-status-lbl">Status</span>
                                     <div class="chart-status-pill">
@@ -2815,11 +2824,6 @@
                                     <input type="checkbox" id="chartCursorEnabledCb"> Cursor Enabled
                                 </label>
                                 <div class="chart-cbar-right">
-                                    <span class="chart-cbar-lbl">대상</span>
-                                    <select id="chartTarget" class="chart-target-select" title="차트를 볼 보드. PFC는 Main을 거쳐 FC74·FC75로 읽음">
-                                        <option value="inverter">Inverter</option>
-                                        <option value="pfc">PFC</option>
-                                    </select>
                                     <span class="chart-cbar-lbl">ID</span>
                                     <input type="number" id="chartSlaveId" value="1" min="1" max="247" class="chart-id-input">
                                     <span class="chart-status-chip">Pts: <b id="chartTotalPoints">0</b></span>

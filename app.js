@@ -12691,6 +12691,7 @@ class ModbusDashboard {
     if (!Object.prototype.hasOwnProperty.call(CHART_TARGETS, target)) return;
     this.chartTarget = target;
     localStorage.setItem('chartTarget', target);
+    this._renderChartTarget();
 
     // 이전 대상의 팝업 제거
     document
@@ -16336,7 +16337,7 @@ class ModbusDashboard {
     // 차트 대상 보드 (Inverter / PFC)
     const targetEl = document.getElementById('chartTarget');
     if (targetEl) {
-      targetEl.value = this.chartTarget;
+      this._renderChartTarget();
       targetEl.addEventListener('change', () => {
         if (this.chartRunning || this.triggerRunning) {
           targetEl.value = this.chartTarget;
@@ -20997,15 +20998,31 @@ class ModbusDashboard {
     await this._writePfcObject(0x2726, raw, `버스트 duty ${(raw / 10).toFixed(1)} %`);
   }
 
+  /**
+   * 차트 대상 표시: 드롭다운 값을 맞추고, PFC 이면 대상 묶음에 is-pfc 를 붙여
+   * 주황색으로 구분한다. 대상은 localStorage 에 남으므로 지금 어느 보드의
+   * 차트인지 화면에서 바로 보여야 한다.
+   */
+  _renderChartTarget() {
+    const targetEl = document.getElementById('chartTarget');
+    if (targetEl) targetEl.value = this.chartTarget;
+    const group = document.getElementById('chartTargetGroup');
+    if (group) group.classList.toggle('is-pfc', this.chartTarget === 'pfc');
+  }
+
   /** Chart 페이지를 PFC 대상(FC74·FC75)으로 연다 */
   _openPfcChart() {
     if ((this.chartRunning || this.triggerRunning) && this.chartTarget !== 'pfc') {
       this.showToast('Inverter 차트를 정지한 뒤 PFC 로 바꾸세요', 'warning');
       return;
     }
-    if (this.chartTarget !== 'pfc') this.setChartTarget('pfc');
-    const targetEl = document.getElementById('chartTarget');
-    if (targetEl) targetEl.value = 'pfc';
+    if (this.chartTarget !== 'pfc') {
+      this.setChartTarget('pfc');
+      // 대상은 저장되어 다음에 Chart 를 열어도 PFC 로 남으므로 되돌리는 곳을 알린다
+      this.showToast(
+          '차트 대상을 PFC 로 바꿨습니다. Chart 컨트롤 바 맨 앞의 "대상"에서 Inverter 로 되돌릴 수 있습니다',
+          'info', 6000);
+    }
     this.switchPage('chart');
     this._setMenuActive('chart');
   }

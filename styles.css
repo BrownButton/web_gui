@@ -8423,18 +8423,33 @@ body.chart-active .chart-page-container {
 }
 .chart-id-input:focus { outline: none; background: var(--tc-blue-bg); }
 
+/* 차트 대상 보드. Inverter 파랑, PFC 주황으로 지금 어느 보드의 차트인지 보이게 함 */
+.chart-target-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
 .chart-target-select {
-    padding: 4px 6px;
-    border: none;
+    padding: 4px 8px;
+    border: 1px solid transparent;
     border-radius: var(--tc-radius);
-    background: var(--tc-surface);
+    background: var(--tc-blue-bg);
     font-size: 12px;
-    font-weight: 500;
-    color: var(--tc-text);
+    font-weight: 600;
+    color: var(--tc-blue);
     font-family: var(--tc-font);
     cursor: pointer;
 }
-.chart-target-select:focus { outline: none; background: var(--tc-blue-bg); }
+.chart-target-select:focus { outline: none; border-color: var(--tc-blue); }
+
+.chart-target-group.is-pfc .chart-cbar-lbl { color: #d9480f; }
+.chart-target-group.is-pfc .chart-target-select {
+    background: #fff4e6;
+    color: #d9480f;
+}
+.chart-target-group.is-pfc .chart-target-select:focus { border-color: #d9480f; }
 
 .chart-status-chip {
     font-size: 11px;
