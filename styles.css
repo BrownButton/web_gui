@@ -8171,9 +8171,10 @@ select:focus {
 
 /* ── 새 레이아웃: 하단 패널 ── */
 
+/* 아래 패널이 커져도 차트가 이 높이 아래로 줄지 않음(아래 패널이 안에서 스크롤) */
 .chart-canvas-container {
     flex: 1 !important;
-    min-height: 0 !important;
+    min-height: 180px !important;
 }
 
 /* ── Chart 페이지 전체화면 레이아웃 (스크롤 없음) ── */
@@ -8229,7 +8230,11 @@ body.chart-active .chart-page-container {
 
 /* ── 하단 패널 래퍼 ── */
 .chart-bottom-panel {
-    flex-shrink: 0;
+    /* 페이지 높이의 55 %까지만 차지하고 넘치는 내용은 탭 내용 안에서 스크롤.
+       예전에는 Monitor 패널을 열어 폭이 줄면 패널이 커져 차트가 0~37 px로 줄었음 */
+    flex-shrink: 1;
+    min-height: 0;
+    max-height: 55%;
     display: flex;
     flex-direction: column;
     background: var(--tc-bg);
@@ -8245,6 +8250,8 @@ body.chart-active .chart-page-container {
     grid-template-rows: 1fr;
     transition: grid-template-rows 0.28s ease;
     overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 0;
 }
 .chart-panel-body.collapsed {
     grid-template-rows: 0fr;
@@ -8252,6 +8259,8 @@ body.chart-active .chart-page-container {
 .chart-panel-body-inner {
     min-height: 0;
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
 }
 
 .chart-collapse-btn {
@@ -8265,6 +8274,7 @@ body.chart-active .chart-page-container {
 
 /* ── 컨트롤 바 ── */
 .chart-control-bar {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -8515,7 +8525,10 @@ body.chart-active .chart-page-container {
 .chart-tab-content {
     display: grid;
     padding: 6px 12px 8px;
-    flex-shrink: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    container-type: inline-size;
     scrollbar-width: thin;
     scrollbar-color: var(--tc-line) transparent;
 }
@@ -8562,6 +8575,12 @@ body.chart-active .chart-page-container {
 .chart-fieldset-timebase {
     flex-shrink: 0;
 }
+/* 좁으면(Monitor 패널을 열었을 때 등) Time Base를 Channels 아래로 내림 */
+@container (max-width: 900px) {
+    .chart-ch-timebase-layout { flex-direction: column; align-items: stretch; }
+    .chart-ch-timebase-layout > .chart-panel-divider { display: none; }
+    .chart-fieldset-timebase { margin-top: 6px; }
+}
 .chart-panel-divider {
     width: 1px;
     align-self: stretch;
@@ -8579,7 +8598,9 @@ body.chart-active .chart-page-container {
 
 .chart-ch-row {
     display: flex;
-    flex-wrap: wrap;    /* 폭이 모자라면 화면 구간 통계가 다음 줄로 내려감 */
+    /* 폭이 모자라면 화면 구간 통계가 다음 줄로 내려감. 값 칸 폭을 고정해 두어
+       줄바꿈 여부가 값이 들어오는지와 상관없이 창 폭으로만 정해짐 */
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 3px 8px;
@@ -8654,7 +8675,7 @@ body.chart-active .chart-page-container {
 /* param-picker 버튼 내 채널 행 */
 .chart-ch-row .param-picker-trigger {
     flex: 1;
-    min-width: 64px;    /* 이보다 좁아지기 전에 행이 줄바꿈됨 */
+    min-width: 110px;   /* 이보다 좁아지기 전에 행이 줄바꿈됨. 채널 이름 앞 12자 정도 */
     background: var(--tc-bg);
     border: none;
     border-radius: var(--tc-radius);
@@ -8678,7 +8699,10 @@ body.chart-active .chart-page-container {
     padding: 2px 8px;
     white-space: nowrap;
     font-family: 'Consolas', monospace;
-    min-width: 40px;
+    width: 66px;
+    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: right;
 }
 
@@ -8710,7 +8734,9 @@ body.chart-active .chart-page-container {
     font-weight: 600;
     color: var(--tc-text);
     font-family: 'Consolas', monospace;
-    min-width: 48px;
+    width: 62px;    /* toFixed(3) 9자리(-1234.567)까지 */
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: right;
 }
 
@@ -8728,7 +8754,7 @@ body.chart-active .chart-page-container {
     color: var(--tc-sub);
     font-weight: 600;
     font-size: 11px;
-    min-width: 130px;
+    min-width: 96px;    /* 130 px에서 줄여 1366 px 창에서 채널 이름 칸을 넓힘 */
     padding-right: 14px !important;
 }
 
