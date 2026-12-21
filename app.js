@@ -2472,6 +2472,8 @@ class ModbusDashboard {
     this.miniChartHall = null;
     this.miniChartCurrent = null;
     this.miniChartRunning = {hall: false, current: false, offsetHall: false};
+    // 메인 차트 수집 번호. 시작과 정지마다 올려 이전 수집의 루프가 끝나게 함
+    this.chartCaptureSession = 0;
     this.offsetHallChart = null;
     this.offsetPolarChart = null;  // Clarke α-β 극좌표 차트 (Offset 탭)
     this.hallCalibSynthesis = null;  // Inverter 홀 캘리브레이션 측정 행렬 (readHallCalibResult)
@@ -16570,6 +16572,9 @@ class ModbusDashboard {
     // 진행 중인 폴링 사이클이 있으면 완료 대기
     while (this.isPolling) await this.delay(5);
 
+    // HW Overview 미니차트도 FC64 스트림을 쓰므로 먼저 멈춤
+    await this._stopRunningMiniCharts();
+
     // 활성화된 채널 수집: { chIdx: 0~3, chNum: 0~254 }
     const configuredChannels = [];
     for (let i = 0; i < 4; i++) {
@@ -16603,7 +16608,9 @@ class ModbusDashboard {
     // 대상 보드의 FC (Inverter 0x64, PFC 0x74) — 정지 프레임도 이 값을 씀
     const fc = this.getChartTargetConfig().continuousFc;
     this.chartContinuousFc = fc;
+    const session = ++this.chartCaptureSession;
     this.chartRunning = true;
+    this._setChartCaptureLocked(true);
     this._startNoThrottleAudio();
     this.chartManager.clearData();
     this.chartManager.startCapture();
@@ -16632,10 +16639,7 @@ class ModbusDashboard {
       this.chartRunning = false;
       this.chartManager.stopCapture();
       if (statusEl) statusEl.textContent = 'Stopped';
-      const startBtn = document.getElementById('chartStartBtn');
-      const stopBtn = document.getElementById('chartStopBtn');
-      if (startBtn) startBtn.disabled = false;
-      if (stopBtn) stopBtn.disabled = true;
+      this._restoreChartButtons();
       return;
     }
 
@@ -16644,7 +16648,7 @@ class ModbusDashboard {
     // 데이터 루프 시작 (비동기, await 불필요)
     // 예외로 루프가 조용히 죽으면 chartRunning=true로 남아 모든 버튼 명령이
     // 큐에 갇히므로, 반드시 crash를 표면화하고 상태를 정리한다
-    this.chartDataLoop().catch(e => {
+    this.chartDataLoop(session).catch(e => {
       console.error('chartDataLoop crashed:', e);
       this.showToast(`차트 루프 오류로 중단: ${e.message}`, 'error');
       this.chartRunning = false;
@@ -16655,8 +16659,12 @@ class ModbusDashboard {
   /**
    * FC 0x64 데이터 수신 루프.
    * Status=stay(0x01)이면 즉시 재요청, Status=done(0x00)이면 짧게 대기.
+   * @param {number} session - 이 루프를 시작한 수집 번호(chartCaptureSession).
+   *     정지 직후 다시 시작해도 이전 루프가 새 수집에 끼어들지 않고 끝나게 함
    */
-  async chartDataLoop() {
+  async chartDataLoop(session) {
+    const isCurrent = () =>
+        this.chartRunning && session === this.chartCaptureSession;
     const slaveId = this.chartSlaveId;
     const fc = this.chartContinuousFc;
     let totalSamples = 0;
@@ -16669,7 +16677,7 @@ class ModbusDashboard {
     const drainQueue = () => this._drainQueueDuringStream({
       stopStream: () => this._pauseFc64Stream(slaveId, fc),
       resumeStream: async () => {
-        if (!this.chartRunning || !this._chartConfigFrame) return;
+        if (!isCurrent() || !this._chartConfigFrame) return;
         const ok =
             await this._resumeFc64Stream(slaveId, this._chartConfigFrame);
         if (!ok) {
@@ -16679,7 +16687,7 @@ class ModbusDashboard {
       },
     });
 
-    while (this.chartRunning) {
+    while (isCurrent()) {
       if (!this.writer) {
         await this.delay(50);
         continue;
@@ -16688,14 +16696,14 @@ class ModbusDashboard {
       const frame = this.modbus.buildContinuousRequest(slaveId, fc);
       const response = await this.sendAndReceiveFC64(frame, 0x03, 300);
 
-      if (!this.chartRunning) break;
+      if (!isCurrent()) break;
 
       if (!response) {
         // 스트림이 불안정해도 큐가 쌓인 채 방치되지 않도록 여기서도 소진
         await drainQueue();
         // 연속 무응답 시 스트림 자동 복구 — 외부 요인(다른 FC64 Stop 전송 등)
         // 으로 디바이스 스트림이 꺼진 경우 Configure 재전송으로 재개
-        if (++consecutiveTimeouts >= 10 && this.chartRunning &&
+        if (++consecutiveTimeouts >= 10 && isCurrent() &&
             this._chartConfigFrame) {
           consecutiveTimeouts = 0;
           this.addMonitorEntry(
@@ -16754,23 +16762,30 @@ class ModbusDashboard {
       await drainQueue();
     }
 
-    this.responseBuffer = null;
+    // 정지 뒤 새 수집이 이미 시작됐으면 그 수집의 수신 버퍼를 건드리지 않음
+    if (!this.chartRunning || session === this.chartCaptureSession) {
+      this.responseBuffer = null;
+    }
     await this._flushQueueIfIdle();
   }
 
   /**
-   * Stop chart data capture — Continuous(FC 0x64) 또는 Trigger(FC 0x65) 모드
-   * 분기
+   * Stop chart data capture — Continuous(FC 0x64) 또는 Trigger(FC 0x65) 분기.
+   * 분기는 Mode 선택이 아니라 실제로 돌고 있는 수집으로 정함(실행 중 Mode를
+   * 바꾸면 FC64 루프가 멈추지 않던 문제)
    */
   async stopChartCapture() {
     if (!this.chartManager) return;
 
-    if (this.chartManager.mode === 'trigger') {
+    const triggerActive = this.triggerRunning ||
+        (!this.chartRunning && this.chartManager.mode === 'trigger');
+    if (triggerActive) {
       await this.stopTriggerCapture();
       return;
     }
 
     this.chartRunning = false;
+    this.chartCaptureSession++;
     await this.delay(50);  // 루프 종료 대기
 
     if (this.writer) {
@@ -16781,6 +16796,7 @@ class ModbusDashboard {
 
     this.chartManager.stopCapture();
     this._stopNoThrottleAudio();
+    this._setChartCaptureLocked(false);
 
     // 현재값 표시 리셋
     for (let i = 0; i < 4; i++) {
@@ -16808,6 +16824,9 @@ class ModbusDashboard {
 
     // 진행 중인 폴링 사이클 완료 대기
     while (this.isPolling) await this.delay(5);
+
+    // HW Overview 미니차트(FC64)가 같은 보드를 점유하지 않게 먼저 멈춤
+    await this._stopRunningMiniCharts();
 
     // 활성화된 채널 수집
     const configuredChannels = [];
@@ -16867,7 +16886,13 @@ class ModbusDashboard {
     // 대상 보드의 FC (Inverter 0x65, PFC 0x75) — 정지 프레임도 이 값을 씀
     const fc = this.getChartTargetConfig().triggerFc;
     this.chartTriggerFc = fc;
+    // 이 캡처의 번호. Stop(stopTriggerCapture)이나 새 캡처가 번호를 올리면 이
+    // 캡처의 폴링, 다운로드는 정리 없이 끝남(정리는 Stop 쪽이 함)
+    const session = ++this.chartCaptureSession;
+    const isCurrent = () =>
+        this.triggerRunning && session === this.chartCaptureSession;
     this.triggerRunning = true;
+    this._setChartCaptureLocked(true);
     this._startNoThrottleAudio();
     this.chartSlaveId = slaveId;
     this.chartManager.clearData();
@@ -16902,11 +16927,11 @@ class ModbusDashboard {
 
     // ── 3. Start + Poll (트리거 대기) ───────────────────────
     let triggered = false;
-    while (this.triggerRunning) {
+    while (isCurrent()) {
       const pollFrame = this.modbus.buildTriggerStartPoll(slaveId, fc);
       const pollResp = await this.sendAndReceiveFC65(pollFrame, 0x01, 500);
 
-      if (!this.triggerRunning) break;  // 사용자가 Stop 누름
+      if (!isCurrent()) break;  // 사용자가 Stop 누름
 
       if (pollResp) {
         const parsed = this.modbus.parseTriggerStatusResponse(pollResp);
@@ -16924,7 +16949,10 @@ class ModbusDashboard {
       await this.delay(200);  // 200ms 간격으로 폴링
     }
 
-    if (!triggered || !this.triggerRunning) {
+    // Stop을 눌렀으면 stopTriggerCapture가 정지 프레임과 화면 정리를 함
+    if (session !== this.chartCaptureSession) return;
+
+    if (!triggered || !isCurrent()) {
       // 사용자 취소
       const abortFrame = this.modbus.buildTriggerStop(slaveId, fc);
       await this.sendAndReceiveFC65(abortFrame, 0x00, 300);
@@ -16946,12 +16974,12 @@ class ModbusDashboard {
     const channelData = {};  // chIdx → float[]
     const totalWork = configuredChannels.length * numOfData;
 
-    for (let chI = 0; chI < configuredChannels.length; chI++) {
+    for (let chI = 0; chI < configuredChannels.length && isCurrent(); chI++) {
       const {chIdx, chNum} = configuredChannels[chI];
       const samples = [];
       let startAddr = 0;
 
-      while (startAddr < numOfData) {
+      while (startAddr < numOfData && isCurrent()) {
         const reqFrame = this.modbus.buildTriggerDataRequest(
             slaveId, chIdx, startAddr, fc);
         const resp = await this.sendAndReceiveFC65(reqFrame, 0x03, 500);
@@ -16982,6 +17010,9 @@ class ModbusDashboard {
       channelData[chIdx] = samples;
     }
 
+    // 다운로드 중 Stop: 받다 만 데이터로 차트를 덮어쓰지 않음
+    if (!isCurrent()) return;
+
     // ── 5. Stop ─────────────────────────────────────────────
     const finalStop = this.modbus.buildTriggerStop(slaveId, fc);
     await this.sendAndReceiveFC65(finalStop, 0x00, 300);
@@ -17005,6 +17036,7 @@ class ModbusDashboard {
    */
   async stopTriggerCapture() {
     this.triggerRunning = false;
+    this.chartCaptureSession++;
     await this.delay(100);  // 루프 종료 대기
 
     if (this.writer) {
@@ -17016,6 +17048,7 @@ class ModbusDashboard {
 
     this.chartManager.stopCapture();
     this._stopNoThrottleAudio();
+    this._setChartCaptureLocked(false);
     this.chartManager.updateTriggerStatus('Waiting');
 
     for (let i = 0; i < 4; i++) {
@@ -17027,12 +17060,49 @@ class ModbusDashboard {
     if (statusEl) statusEl.textContent = 'Stopped';
   }
 
-  /** Start/Stop/Pause 버튼 상태 복원 헬퍼 */
+  /** Start/Stop/Pause 버튼 상태 복원 헬퍼. 수집 중 잠근 설정도 풂 */
   _restoreChartButtons() {
     const startBtn = document.getElementById('chartStartBtn');
     const stopBtn = document.getElementById('chartStopBtn');
     if (startBtn) startBtn.disabled = false;
     if (stopBtn) stopBtn.disabled = true;
+    this._setChartCaptureLocked(false);
+  }
+
+  /**
+   * 수집 중에는 수집 설정(대상, Mode, 샘플링, ID, 채널, 트리거 설정)을 잠금.
+   * 수집은 시작 때 읽은 설정으로 돌기 때문에 중간에 바꾸면 정지 경로가 어긋나거나
+   * (Mode) 채널 이름과 데이터가 어긋남(채널)
+   * @param {boolean} locked
+   */
+  _setChartCaptureLocked(locked) {
+    const ids = [
+      'chartTarget', 'chartTimeBaseMode', 'chartSampleRate', 'chartSlaveId',
+      'chartCh1Trigger', 'chartCh2Trigger', 'chartCh3Trigger', 'chartCh4Trigger',
+      'triggerSourcePicker', 'triggerEdge', 'triggerLevel', 'triggerPosition',
+      'triggerNumData'
+    ];
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.disabled = locked;
+      if (locked) {
+        el.dataset.lockedTitle = el.title || '';
+        el.title = '수집 중에는 바꿀 수 없습니다. Stop 후 바꾸세요';
+      } else if (el.dataset.lockedTitle !== undefined) {
+        el.title = el.dataset.lockedTitle;
+        delete el.dataset.lockedTitle;
+      }
+    });
+    document.querySelector('.chart-bottom-panel')
+        ?.classList.toggle('chart-capture-locked', locked);
+  }
+
+  /** 실행 중인 HW Overview 미니차트를 모두 멈춤(메인 차트 시작 전) */
+  async _stopRunningMiniCharts() {
+    for (const [type, running] of Object.entries(this.miniChartRunning || {})) {
+      if (running) await this.stopMiniChart(type);
+    }
   }
 
   // ─────────────────────────────────────────────────────────
@@ -17161,7 +17231,7 @@ class ModbusDashboard {
       this.showToast('펌웨어 업데이트 중에는 차트를 시작할 수 없습니다', 'warning');
       return;
     }
-    if (this.chartRunning) {
+    if (this.chartRunning || this.triggerRunning) {
       this.showToast('Chart 탭이 실행 중입니다. 먼저 중지해주세요.', 'warning');
       return;
     }

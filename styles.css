@@ -8228,6 +8228,14 @@ body.chart-active .chart-page-container {
     display: none !important;
 }
 
+/* 수집 중 잠긴 설정(app.js _setChartCaptureLocked). Auto일 때 원래 비활성인 Min, Max 칸은 제외 */
+.chart-capture-locked select:disabled,
+.chart-capture-locked input:disabled:not(.ch-range-input),
+.chart-capture-locked .param-picker-trigger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 /* ── 하단 패널 래퍼 ── */
 .chart-bottom-panel {
     /* 페이지 높이의 55 %까지만 차지하고 넘치는 내용은 탭 내용 안에서 스크롤.
