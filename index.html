@@ -2594,7 +2594,9 @@
                                 보호 / 경고
                                 <button id="pfcClearSeenBtn" class="btn btn-secondary btn-sm pfc-title-btn" title="감시 중 한 번이라도 켜졌던 표시를 지웁니다">기록 지움</button>
                             </div>
-                            <div class="pfc-hint">진한 색: 지금 켜짐. 옅은 색: 감시 중 켜졌다가 꺼짐. 보호 비트는 복귀 시간이 지나면 꺼지므로 FAULT 원인이 이미 꺼져 있을 수 있습니다.</div>
+                            <div class="pfc-hint">진한 색: 지금 켜짐. 옅은 색: 감시 중 켜졌다가 꺼짐. 과전류처럼 금방 풀리는 보호는 FAULT 직후 꺼지므로, FAULT 원인은 '마지막 FAULT 원인'에서 확인합니다.</div>
+                            <div class="pfc-flag-group-title">마지막 FAULT 원인 (PFC가 FAULT에 들어간 순간, PFC 재부팅 전까지 유지)</div>
+                            <div class="pfc-flags pfc-last-fault" id="pfcLastFault">—</div>
                             <div class="pfc-flag-group-title">보호 (protect)</div>
                             <div class="pfc-flags" id="pfcProtectFlags"></div>
                             <div class="pfc-flag-group-title">경고 (warning)</div>

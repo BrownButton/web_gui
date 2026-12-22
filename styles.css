@@ -9333,6 +9333,24 @@ textarea:disabled {
     color: white;
 }
 
+.pfc-flags.pfc-last-fault {
+    align-items: center;
+}
+
+.pfc-last-fault-summary {
+    font-size: 12px;
+    color: #212529;
+    margin-right: 4px;
+}
+
+.pfc-last-fault-summary.pfc-none {
+    color: #adb5bd;
+}
+
+.pfc-last-fault-summary.pfc-caution {
+    color: #b8860b;
+}
+
 .pfc-flags.pfc-warning .pfc-flag.seen {
     background: #fff3bf;
     color: #8a6d00;
