@@ -99,6 +99,17 @@ const PFC_COMMAND_OBJECTS = [
   {key: 'refMax', index: 0x2728},
 ];
 
+// 마지막 FAULT 기록 (Main 0x2729 ~ 0x272C, PFC 전원 투입 뒤). 횟수만 감시 주기마다 읽고,
+// 횟수가 바뀌면 보호 비트와 FAULT 직전 상태를 읽는다
+const PFC_FAULT_COUNT_OBJECT = 0x272C;
+const PFC_FAULT_RECORD_OBJECTS = [
+  {key: 'faultProtectLow', index: 0x2729},
+  {key: 'faultProtectHigh', index: 0x272A},
+  {key: 'faultState', index: 0x272B},
+];
+// 횟수를 한 번도 못 읽고 이만큼 연속 실패하면 Main FW 미지원으로 보고 더 읽지 않는다
+const PFC_FAULT_UNSUPPORTED_FAILURES = 3;
+
 // PFC 펌웨어 Flag_Protect_t (monitor.h) 비트 순서
 const PFC_PROTECT_BITS = [
   {key: 'dclink_overvoltage1', label: 'DC-link 과전압 1'},
@@ -20861,7 +20872,9 @@ class ModbusDashboard {
 
   _resetPfcView() {
     this.pfcView = {link: null, protect: null, protectSeen: 0, warningSeen: 0,
-                    fwVersion: null, bootVersion: null};
+                    fwVersion: null, bootVersion: null,
+                    faultSupported: null, faultFailures: 0, faultCount: null, faultProtect: null,
+                    faultState: null};
     PFC_STATUS_OBJECTS.forEach(o => this.pfcView[o.key] = null);
     PFC_COMMAND_OBJECTS.forEach(o => this.pfcView[o.key] = null);
     this.pfcCommandsStale = true;
@@ -21059,12 +21072,16 @@ class ModbusDashboard {
         view.fwVersion = this._decodePfcVersion(await this._readPfcObjectInLoop(slaveId, 0x27F5, 16));
         view.bootVersion = this._decodePfcVersion(await this._readPfcObjectInLoop(slaveId, 0x27F4, 16));
       }
+      if (isActive()) await this._readPfcFaultRecord(read);
     } else {
       // 연결이 아니면 Main 이 PFC 값을 0 으로 지운다: 표시하지 않음
       PFC_STATUS_OBJECTS.forEach(o => view[o.key] = null);
       view.protect = null;
       view.fwVersion = null;
       view.bootVersion = null;
+      view.faultCount = null;
+      view.faultProtect = null;
+      view.faultState = null;
     }
 
     if (this.pfcCommandsStale || (this.pfcPollStats.cycles % 10) === 0) {
@@ -21072,6 +21089,69 @@ class ModbusDashboard {
       await this._readPfcCommands(index => this._readPfcObjectInLoop(slaveId, index));
     }
     return ok;
+  }
+
+  /**
+   * 마지막 FAULT 기록 읽기. 읽기 실패는 감시 주기의 실패로 세지 않는다(이전 Main FW 에는 오브젝트가 없음).
+   * 기록 오브젝트를 다 읽어야 횟수를 바꾸므로, 중간에 실패하면 다음 주기에 다시 읽는다.
+   */
+  async _readPfcFaultRecord(read) {
+    const view = this.pfcView;
+    if (view.faultSupported === false) return;
+
+    const r = await read(PFC_FAULT_COUNT_OBJECT);
+    const count = r && r.value != null ? r.value : null;
+    if (count === null) {
+      if (view.faultSupported === null && ++view.faultFailures >= PFC_FAULT_UNSUPPORTED_FAILURES) {
+        view.faultSupported = false;
+      }
+      return;
+    }
+    view.faultSupported = true;
+    if (count === view.faultCount) return;
+
+    if (count === 0) {
+      // PFC 전원 투입 뒤 FAULT 없음 (재부팅하면 0 으로 돌아간다)
+      view.faultCount = 0;
+      view.faultProtect = null;
+      view.faultState = null;
+      return;
+    }
+    const values = {};
+    for (const obj of PFC_FAULT_RECORD_OBJECTS) {
+      const rr = await read(obj.index);
+      if (!rr || rr.value == null) return;
+      values[obj.key] = rr.value;
+    }
+    view.faultCount = count;
+    view.faultProtect = ((values.faultProtectHigh << 16) | values.faultProtectLow) >>> 0;
+    view.faultState = values.faultState;
+  }
+
+  /** 마지막 FAULT 표시 HTML. 값은 모두 숫자와 고정 문구라 그대로 넣는다 */
+  _formatPfcLastFault() {
+    const view = this.pfcView;
+    const note = (text, cls) => `<span class="pfc-last-fault-summary ${cls}">${text}</span>`;
+
+    if (view.faultSupported === false) {
+      return note('표시 안 됨: Main FW에 0x272C가 없음 (D26006B-111 이전 FW)', 'pfc-none');
+    }
+    if (view.faultCount === null) return note('—', 'pfc-none');
+    if (view.faultCount === 0) {
+      // 지금 FAULT 인데 횟수가 0 이면 PFC FW 가 기록을 싣지 않는 것 (예약 자리라 0 으로 읽힘)
+      return view.state === 2 ? note('기록 없음: PFC FW가 FAULT 기록을 싣지 않음 (D26006B-111 이전 FW)', 'pfc-caution') :
+                                note('없음 (PFC 전원 투입 뒤 FAULT 없음)', 'pfc-none');
+    }
+
+    const stateName = PFC_STATE_NAMES[view.faultState] || `잘못된 값 (${view.faultState})`;
+    const hex = '0x' + view.faultProtect.toString(16).toUpperCase().padStart(8, '0');
+    const summary = note(`${view.faultCount}번째 FAULT · 직전 상태 ${stateName} · 보호 ${hex}`, '');
+    const chips = PFC_PROTECT_BITS
+                      .map((bit, i) => ((view.faultProtect >>> i) & 1) === 1 ?
+                               `<span class="pfc-flag active" title="bit ${i} · ${bit.key}">${bit.label}</span>` :
+                               '')
+                      .join('');
+    return summary + (chips || note('켜진 보호 비트 없음', 'pfc-caution'));
   }
 
   async _readPfcCommands(read) {
@@ -21186,6 +21266,9 @@ class ModbusDashboard {
     };
     draw('pfcProtectFlags', PFC_PROTECT_BITS, view.protect, view.protectSeen);
     draw('pfcWarningFlags', PFC_WARNING_BITS, view.warning, view.warningSeen);
+
+    const lastFault = document.getElementById('pfcLastFault');
+    if (lastFault) lastFault.innerHTML = this._formatPfcLastFault();
   }
 
   _addPfcTrendPoint() {
