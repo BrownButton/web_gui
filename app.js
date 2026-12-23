@@ -99,14 +99,19 @@ const PFC_COMMAND_OBJECTS = [
   {key: 'refMax', index: 0x2728},
 ];
 
-// 마지막 FAULT 기록 (Main 0x2729 ~ 0x272C, PFC 전원 투입 뒤). 횟수만 감시 주기마다 읽고,
-// 횟수가 바뀌면 보호 비트와 FAULT 직전 상태를 읽는다
+// 마지막 FAULT 기록 (Main 0x2729 ~ 0x272E, PFC 전원 투입 뒤). 횟수만 감시 주기마다 읽고,
+// 횟수가 바뀌면 보호 비트, FAULT 직전 상태, 그 상태의 유지 시간과 최대 상전류를 읽는다.
+// optional: 0x272D, 0x272E 는 나중에 추가되어 이전 Main FW 에는 없다. 못 읽으면 그 값만 빼고 표시한다.
 const PFC_FAULT_COUNT_OBJECT = 0x272C;
 const PFC_FAULT_RECORD_OBJECTS = [
   {key: 'faultProtectLow', index: 0x2729},
   {key: 'faultProtectHigh', index: 0x272A},
   {key: 'faultState', index: 0x272B},
+  {key: 'faultStateTime', index: 0x272D, optional: true},    // ms, 65535 에서 멈춤
+  {key: 'faultCurrentPeak', index: 0x272E, optional: true},  // 0.01 A
 ];
+// 0x272D 가 이 값이면 PFC 가 셈을 멈춘 것: 65.535 s 이상
+const PFC_FAULT_STATE_TIME_MAX = 0xFFFF;
 // 횟수를 한 번도 못 읽고 이만큼 연속 실패하면 Main FW 미지원으로 보고 더 읽지 않는다
 const PFC_FAULT_UNSUPPORTED_FAILURES = 3;
 
@@ -20874,7 +20879,7 @@ class ModbusDashboard {
     this.pfcView = {link: null, protect: null, protectSeen: 0, warningSeen: 0,
                     fwVersion: null, bootVersion: null,
                     faultSupported: null, faultFailures: 0, faultCount: null, faultProtect: null,
-                    faultState: null};
+                    faultState: null, faultStateTime: null, faultCurrentPeak: null};
     PFC_STATUS_OBJECTS.forEach(o => this.pfcView[o.key] = null);
     PFC_COMMAND_OBJECTS.forEach(o => this.pfcView[o.key] = null);
     this.pfcCommandsStale = true;
@@ -21082,6 +21087,8 @@ class ModbusDashboard {
       view.faultCount = null;
       view.faultProtect = null;
       view.faultState = null;
+      view.faultStateTime = null;
+      view.faultCurrentPeak = null;
     }
 
     if (this.pfcCommandsStale || (this.pfcPollStats.cycles % 10) === 0) {
@@ -21115,17 +21122,40 @@ class ModbusDashboard {
       view.faultCount = 0;
       view.faultProtect = null;
       view.faultState = null;
+      view.faultStateTime = null;
+      view.faultCurrentPeak = null;
       return;
     }
     const values = {};
     for (const obj of PFC_FAULT_RECORD_OBJECTS) {
       const rr = await read(obj.index);
-      if (!rr || rr.value == null) return;
+      if (!rr || rr.value == null) {
+        if (!obj.optional) return;
+        values[obj.key] = null;  // 이전 Main FW: 이 값만 빼고 표시
+        continue;
+      }
       values[obj.key] = rr.value;
     }
     view.faultCount = count;
     view.faultProtect = ((values.faultProtectHigh << 16) | values.faultProtectLow) >>> 0;
     view.faultState = values.faultState;
+    view.faultStateTime = values.faultStateTime;
+    view.faultCurrentPeak = values.faultCurrentPeak;
+  }
+
+  /** 0x272D (ms) 표시. 1 s 미만은 ms, 그 이상은 s, 셈을 멈춘 값은 '이상' */
+  _formatPfcFaultStateTime(ms) {
+    if (ms >= PFC_FAULT_STATE_TIME_MAX) return `${(PFC_FAULT_STATE_TIME_MAX / 1000).toFixed(1)} s 이상`;
+    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(3)} s`;
+  }
+
+  /** 직전 상태의 유지 시간과 최대 상전류 문구. Main FW 에 오브젝트가 없으면 빈 문자열 */
+  _formatPfcFaultDetail() {
+    const view = this.pfcView;
+    const parts = [];
+    if (view.faultStateTime !== null) parts.push(`진입 뒤 ${this._formatPfcFaultStateTime(view.faultStateTime)}`);
+    if (view.faultCurrentPeak !== null) parts.push(`최대 상전류 ${(view.faultCurrentPeak / 100).toFixed(2)} A`);
+    return parts.join(' · ');
   }
 
   /** 마지막 FAULT 표시 HTML. 값은 모두 숫자와 고정 문구라 그대로 넣는다 */
@@ -21145,13 +21175,20 @@ class ModbusDashboard {
 
     const stateName = PFC_STATE_NAMES[view.faultState] || `잘못된 값 (${view.faultState})`;
     const hex = '0x' + view.faultProtect.toString(16).toUpperCase().padStart(8, '0');
-    const summary = note(`${view.faultCount}번째 FAULT · 직전 상태 ${stateName} · 보호 ${hex}`, '');
+    const detail = this._formatPfcFaultDetail();
+    const summary = note(`${view.faultCount}번째 FAULT · 직전 상태 ${stateName}` + (detail ? ` (${detail})` : '') +
+                             ` · 보호 ${hex}`,
+                         '');
+    // 두 값이 모두 0 이면 이 값을 싣지 않는 PFC FW(예약 자리라 0 으로 읽힘)일 수 있다
+    const zeroNote = (view.faultStateTime === 0 && view.faultCurrentPeak === 0) ?
+        note('시간과 전류가 0: 이 값을 싣지 않는 PFC FW일 수 있음', 'pfc-caution') :
+        '';
     const chips = PFC_PROTECT_BITS
                       .map((bit, i) => ((view.faultProtect >>> i) & 1) === 1 ?
                                `<span class="pfc-flag active" title="bit ${i} · ${bit.key}">${bit.label}</span>` :
                                '')
                       .join('');
-    return summary + (chips || note('켜진 보호 비트 없음', 'pfc-caution'));
+    return summary + zeroNote + (chips || note('켜진 보호 비트 없음', 'pfc-caution'));
   }
 
   async _readPfcCommands(read) {
